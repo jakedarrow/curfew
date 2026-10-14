@@ -129,6 +129,43 @@ public final class LocalBridgeServer: @unchecked Sendable {
             return
         }
         
+        if path.starts(with: "/api/arbitrate") && method == "POST" {
+            if let bodyData = extractBody(reqStr: reqStr),
+               let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
+                let task = json["task"] as? String ?? "Mobile Intent"
+                let consequence = json["consequence"] as? String ?? ""
+                let requestedMinutes = json["requestedMinutes"] as? Int ?? 10
+                let round = json["round"] as? Int ?? 1
+                
+                Task { [weak self] in
+                    let result = await IntentArbitrator.shared.evaluateWithAI(
+                        task: task,
+                        consequence: consequence,
+                        requestedMinutes: requestedMinutes,
+                        round: round
+                    )
+                    let responseObj: [String: Any] = [
+                        "isApproved": result.isApproved,
+                        "grantedMinutes": result.grantedMinutes,
+                        "decisionSummary": result.decisionSummary,
+                        "reasoning": result.reasoning,
+                        "taskTitle": result.taskTitle,
+                        "suggestedScope": result.suggestedScope,
+                        "isCounterOffer": result.isCounterOffer
+                    ]
+                    if let resData = try? JSONSerialization.data(withJSONObject: responseObj),
+                       let resStr = String(data: resData, encoding: .utf8) {
+                        self?.sendResponse(connection: connection, status: 200, contentType: "application/json", body: resStr)
+                    } else {
+                        self?.sendResponse(connection: connection, status: 500, body: "{}")
+                    }
+                }
+                return
+            }
+            sendResponse(connection: connection, status: 400, body: "Bad Request")
+            return
+        }
+        
         sendResponse(connection: connection, status: 404, body: "Not Found")
     }
     
