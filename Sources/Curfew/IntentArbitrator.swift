@@ -175,32 +175,69 @@ public final class IntentArbitrator: @unchecked Sendable {
         }
     }
     
+    /// Lightweight heuristic pre-screen for obviously absurd, satirical, or physical/fictional warfare claims
+    public func isClearlyAbsurdOrFictional(task: String, consequence: String) -> Bool {
+        let combined = "\(task) \(consequence)".lowercased()
+        let absurdPatterns = [
+            "nuke", "nuking", "nuclear strike", "apocalypse", "alien invasion",
+            "take over seattle", "breach the cascades", "military invasion",
+            "zombie", "world war", "fight off", "assassinate", "conquer the world"
+        ]
+        return absurdPatterns.contains { combined.contains($0) }
+    }
+    
     /// Evaluates late-night intent using local Ollama model (llama3.1:8b) with continuous multi-turn memory
     public func evaluateWithAI(
         task: String,
         consequence: String,
         requestedMinutes: Int,
         concession: String? = nil,
+        appealReason: String? = nil,
         round: Int = 1,
+        activeAppName: String? = nil,
         followUpHour: Int = 18,
         followUpMinute: Int = 0
     ) async -> ArbitrationResult {
+        // Fast-path deterministic denial for absurd/fictional claims
+        if isClearlyAbsurdOrFictional(task: task, consequence: consequence) {
+            return ArbitrationResult(
+                isApproved: false,
+                grantedMinutes: 0,
+                grantedSeconds: 0,
+                decisionSummary: "Request Denied",
+                reasoning: "Curfew is a recovery guardian, not a crisis center. This request does not appear to be an authentic, verifiable real-world life or work deliverable. Time to get some sleep.",
+                taskTitle: task,
+                isDivertedToReminders: false,
+                isCounterOffer: false,
+                suggestedScope: "",
+                round: round
+            )
+        }
+        
         do {
             let aiResponse = try await OllamaBridge.shared.evaluateIntent(
                 task: task,
                 consequence: consequence,
                 requestedMinutes: requestedMinutes,
                 concession: concession,
-                round: round
+                appealReason: appealReason,
+                round: round,
+                activeAppName: activeAppName
             )
             
-            let isApproved = aiResponse.decision.lowercased() == "approved"
-            let isCounter = aiResponse.decision.lowercased() == "counter_offer"
+            let rawGranted = aiResponse.granted_minutes
+            let isCounterFromModel = aiResponse.decision.lowercased() == "counter_offer"
+            let isApprovedFromModel = aiResponse.decision.lowercased() == "approved"
+            
+            // Any positive grant of fewer minutes than requested is logically a counter-offer
+            let isCounter = isCounterFromModel || (rawGranted > 0 && rawGranted < requestedMinutes)
+            let isApproved = (isApprovedFromModel || isCounter) && rawGranted > 0
+            
             let title = aiResponse.task_title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? aiResponse.task_title! : task
             let scope = aiResponse.suggested_scope?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? aiResponse.suggested_scope! : task
             
-            if isApproved || isCounter {
-                let grantedMins = max(1, min(30, aiResponse.granted_minutes))
+            if isApproved {
+                let grantedMins = max(1, min(30, rawGranted))
                 let summary = isCounter ? "AI Counter-Offer: \(grantedMins)m" : "Approved: \(grantedMins)m window"
                 
                 return ArbitrationResult(
@@ -246,6 +283,101 @@ public final class IntentArbitrator: @unchecked Sendable {
                 isCounterOffer: heuristic.isCounterOffer,
                 suggestedScope: heuristic.suggestedScope,
                 round: round
+            )
+        }
+    }
+    
+    /// Evaluates daytime distraction intent requests via Ollama with heuristic fallback.
+    public func evaluateDaytime(
+        domain: String,
+        task: String,
+        requestedMinutes: Int,
+        lastActiveApp: String
+    ) async -> ArbitrationResult {
+        do {
+            let aiResponse = try await OllamaBridge.shared.evaluateDaytimeFocusIntent(
+                domain: domain,
+                task: task,
+                requestedMinutes: requestedMinutes,
+                lastActiveApp: lastActiveApp
+            )
+            
+            let isApproved = aiResponse.decision.lowercased() == "approved"
+            let isCounter = aiResponse.decision.lowercased() == "counter_offer"
+            let granted = isApproved || isCounter ? max(5, min(15, aiResponse.granted_minutes)) : 0
+            let scope = aiResponse.suggested_scope ?? task
+            let title = aiResponse.task_title ?? "Focus Extension"
+            
+            return ArbitrationResult(
+                isApproved: isApproved || isCounter,
+                grantedMinutes: granted,
+                grantedSeconds: granted * 60,
+                decisionSummary: isApproved ? "Extension Approved (\(granted)m)" : (isCounter ? "Counter-Offer (\(granted)m)" : "Request Denied"),
+                reasoning: aiResponse.reasoning,
+                taskTitle: title,
+                isDivertedToReminders: false,
+                isCounterOffer: isCounter,
+                suggestedScope: scope
+            )
+        } catch {
+            print("[IntentArbitrator] Ollama daytime evaluation unavailable (\(error.localizedDescription)). Using heuristic fallback.")
+            return evaluateDaytimeOffline(domain: domain, task: task, requestedMinutes: requestedMinutes, lastActiveApp: lastActiveApp)
+        }
+    }
+    
+    public func evaluateDaytimeOffline(
+        domain: String,
+        task: String,
+        requestedMinutes: Int,
+        lastActiveApp: String
+    ) -> ArbitrationResult {
+        let taskLower = task.lowercased()
+        
+        // High utility keywords (technical, educational, critical)
+        let highUtility = [
+            "tutorial", "swift", "xcode", "code", "programming", "bug", "error", "doc", "documentation",
+            "how to", "api", "wwdc", "lecture", "guide", "issue", "crash", "fix", "learn", "pickup", "listing", "message"
+        ]
+        
+        // Low utility keywords (passive entertainment, casual browsing)
+        let lowUtility = [
+            "browse", "scroll", "shorts", "reels", "funny", "meme", "vlog", "game", "deal", "guitar", "explore", "watch"
+        ]
+        
+        var score = 0
+        for kw in highUtility {
+            if taskLower.contains(kw) { score += 2 }
+        }
+        for kw in lowUtility {
+            if taskLower.contains(kw) { score -= 2 }
+        }
+        
+        let isApproved = score > 0
+        let grantedMins = isApproved ? min(10, max(5, requestedMinutes)) : 0
+        
+        if isApproved {
+            return ArbitrationResult(
+                isApproved: true,
+                grantedMinutes: grantedMins,
+                grantedSeconds: grantedMins * 60,
+                decisionSummary: "Extension Approved (\(grantedMins)m)",
+                reasoning: "Task aligns with technical learning or work deliverable.",
+                taskTitle: task,
+                isDivertedToReminders: false,
+                isCounterOffer: false,
+                suggestedScope: task
+            )
+        } else {
+            return ArbitrationResult(
+                isApproved: false,
+                grantedMinutes: 0,
+                grantedSeconds: 0,
+                decisionSummary: "Request Denied",
+                reasoning: "Passive entertainment and open-ended browsing are blocked during daytime focus hours.",
+                taskTitle: task,
+                isDivertedToReminders: false,
+                isCounterOffer: false,
+                suggestedScope: ""
             )
         }
     }

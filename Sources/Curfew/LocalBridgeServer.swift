@@ -44,14 +44,53 @@ public final class LocalBridgeServer: @unchecked Sendable {
         readRequest(connection: connection)
     }
     
-    private func readRequest(connection: NWConnection) {
+    private func readRequest(connection: NWConnection, accumulatedData: Data = Data()) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] content, _, isComplete, error in
-            guard let self = self, let data = content, let reqStr = String(data: data, encoding: .utf8) else {
+            guard let self = self else {
                 connection.cancel()
                 return
             }
             
-            self.processHttpRequest(reqStr: reqStr, connection: connection)
+            var currentData = accumulatedData
+            if let data = content {
+                currentData.append(data)
+            }
+            
+            guard let reqStr = String(data: currentData, encoding: .utf8) else {
+                if isComplete {
+                    connection.cancel()
+                } else {
+                    self.readRequest(connection: connection, accumulatedData: currentData)
+                }
+                return
+            }
+            
+            if let headerEndRange = reqStr.range(of: "\r\n\r\n") {
+                let headers = String(reqStr[..<headerEndRange.lowerBound])
+                let body = String(reqStr[headerEndRange.upperBound...])
+                
+                var expectedContentLength = 0
+                for line in headers.components(separatedBy: "\r\n") {
+                    if line.lowercased().hasPrefix("content-length:") {
+                        let valStr = line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
+                        expectedContentLength = Int(valStr) ?? 0
+                        break
+                    }
+                }
+                
+                if body.utf8.count < expectedContentLength && !isComplete {
+                    self.readRequest(connection: connection, accumulatedData: currentData)
+                    return
+                }
+                
+                self.processHttpRequest(reqStr: reqStr, connection: connection)
+            } else {
+                if isComplete {
+                    self.processHttpRequest(reqStr: reqStr, connection: connection)
+                } else {
+                    self.readRequest(connection: connection, accumulatedData: currentData)
+                }
+            }
         }
     }
     
@@ -142,7 +181,8 @@ public final class LocalBridgeServer: @unchecked Sendable {
                         task: task,
                         consequence: consequence,
                         requestedMinutes: requestedMinutes,
-                        round: round
+                        round: round,
+                        activeAppName: "iPhone Companion"
                     )
                     let responseObj: [String: Any] = [
                         "isApproved": result.isApproved,

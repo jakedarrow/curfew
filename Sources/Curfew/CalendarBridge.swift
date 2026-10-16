@@ -75,11 +75,7 @@ public final class CalendarBridge: @unchecked Sendable {
             }
         }
         
-        // 2. Try AppleScript Fallback if EventKit not authorized
-        if let scriptResult = fetchEarliestEventViaAppleScript() {
-            return scriptResult
-        }
-        
+        // 2. Return clear morning if EventKit is not authorized to prevent blocking system prompt dialogs
         return .clearMorning
     }
     
