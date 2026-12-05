@@ -20,16 +20,92 @@ struct WebsitePolicyChecks {
         check(WebsitePolicy.domain(for: "https://evilfacebook.com/marketplace/") == nil, "Host boundary")
         check(WebsitePolicy.domain(for: "https://example.org/?url=facebook.com/marketplace") == nil, "Query spoof")
         check(WebsitePolicy.domain(for: "file:///youtube.com") == nil, "Non-web URL")
+        // Simulates AppTracker: one refresh + one-second charge per tick while a site is in front.
+        func browse(_ p: inout WebsitePolicy, _ domain: String, from t: Int, seconds: Int) {
+            for i in 0..<seconds {
+                let now = start.addingTimeInterval(Double(t + i))
+                p.refresh(now: now, calendar: cal)
+                p.consume(domain: domain, seconds: 1, now: now, curfew: false)
+            }
+        }
+        func at(_ t: Int) -> Date { start.addingTimeInterval(Double(t)) }
         var p = fresh()
         p.consume(domain: yt, seconds: 150, now: start, curfew: false)
         p.consume(domain: ig, seconds: 149, now: start, curfew: false)
-        check(p.remainingSeconds(for: fb, now: start) == 1, "Switching sites shares session")
+        check(p.remainingSeconds(for: fb, now: start) == 1, "Switching sites shares balance")
         p.consume(domain: fb, seconds: 1, now: start, curfew: false)
-        check(p.blockReason(for: yt, now: start, curfew: false) != nil, "Five-minute session blocks")
-        check(p.blockReason(for: ig, now: start.addingTimeInterval(899), curfew: false) != nil, "Cooldown shared")
-        p.refresh(now: start.addingTimeInterval(900), calendar: cal)
-        check(p.blockReason(for: ig, now: start.addingTimeInterval(900), curfew: false) == nil, "Cooldown expires")
-        check(p.spentSeconds == 300, "Cooldown doesn't reset daily use")
+        check(p.blockReason(for: yt, now: start, curfew: false) != nil, "Empty balance blocks")
+        // Empty: 30 s visit gap, then 3 s away per second of balance; a new visit needs 1 minute.
+        p.refresh(now: at(209), calendar: cal)
+        check(p.blockReason(for: ig, now: at(209), curfew: false) != nil, "Block shared until a minute refills")
+        check(p.blockReason(for: ig, now: at(209), curfew: false)?.contains("1 minute") == true, "Wait message")
+        p.refresh(now: at(210), calendar: cal)
+        check(p.balanceSeconds == 60 && p.blockReason(for: ig, now: at(210), curfew: false) == nil, "One refilled minute reopens")
+        p.refresh(now: at(930), calendar: cal)
+        check(p.balanceSeconds == 300, "15 minutes away refills the full balance")
+        check(p.spentSeconds == 300, "Refill doesn't reset daily use")
+
+        // The reported problem: 4:55 used, then an hour away, used to leave only 5 seconds.
+        p = fresh()
+        browse(&p, yt, from: 0, seconds: 295)
+        check(p.balanceSeconds == 5, "4:55 used leaves 5 seconds")
+        p.refresh(now: at(295 + 3600), calendar: cal)
+        check(p.balanceSeconds == 300, "An hour away restores the full balance")
+        p.refresh(now: at(295 + 7200), calendar: cal)
+        check(p.balanceSeconds == 300, "Balance caps at five minutes")
+
+        // Leaving early keeps the rest; no reason to burn it.
+        p = fresh()
+        browse(&p, yt, from: 0, seconds: 90)
+        p.refresh(now: at(120), calendar: cal)
+        check(p.balanceSeconds == 210 && p.blockReason(for: yt, now: at(120), curfew: false) == nil, "Unused balance stays available")
+
+        // Minimum charge: a 10-second check-in costs a full minute.
+        p = fresh()
+        browse(&p, ig, from: 0, seconds: 10)
+        check(p.balanceSeconds == 240 && p.remainingSeconds(for: ig, now: at(10)) == 290, "Open charges a minute up front")
+        browse(&p, yt, from: 20, seconds: 10) // Back within 30 s: same visit, prepaid minute covers it.
+        check(p.balanceSeconds == 240, "Return within the gap is the same visit")
+        browse(&p, yt, from: 30, seconds: 50)
+        check(p.balanceSeconds == 230, "Time past the first minute draws on the balance")
+        p = fresh()
+        browse(&p, ig, from: 0, seconds: 5)
+        browse(&p, ig, from: 100, seconds: 5)
+        browse(&p, ig, from: 200, seconds: 5)
+        check(p.balanceSeconds == 300 - 3 * 60 + 2 * 22, "Repeated quick check-ins each cost a minute (minus refill between)")
+        p.sessionSpentSeconds = 250
+        p.refilledThrough = at(400)
+        p.refresh(now: at(400), calendar: cal)
+        check(p.blockReason(for: ig, now: at(400), curfew: false) != nil, "Less than a minute can't start a visit")
+
+        // Partial refills keep fractional progress.
+        p = fresh()
+        browse(&p, yt, from: 0, seconds: 120)
+        p.refresh(now: at(119 + 30 + 4), calendar: cal)
+        check(p.balanceSeconds == 181, "Four seconds away refills one second")
+        p.refresh(now: at(119 + 30 + 6), calendar: cal)
+        check(p.balanceSeconds == 182, "Remainder carries to the next refill")
+
+        // Done button: keep the balance, close the tab out, then refill.
+        p = fresh()
+        browse(&p, yt, from: 0, seconds: 90)
+        p.finishVisit(now: at(90))
+        check(p.balanceSeconds == 210, "Done keeps unused balance")
+        check(p.blockReason(for: yt, now: at(91), curfew: false) != nil, "Done pauses the open tab")
+        p.refresh(now: at(120), calendar: cal)
+        check(p.blockReason(for: yt, now: at(120), curfew: false) == nil, "Can return after the pause")
+        check(p.balanceSeconds == 220, "Refill starts right after Done")
+        p.consume(domain: yt, seconds: 1, now: at(120), curfew: false)
+        check(p.balanceSeconds == 160, "Returning after Done is a new visit")
+
+        // State files written before the refilling balance still load.
+        let legacy = #"{"day":"2026-10-26","spentSeconds":420,"sessionSpentSeconds":120,"exceptionCount":0,"attemptCount":1}"#
+        var migrated = try JSONDecoder().decode(WebsitePolicy.self, from: Data(legacy.utf8))
+        migrated.refresh(now: start, calendar: cal)
+        check(migrated.spentSeconds == 420 && migrated.balanceSeconds == 180, "Legacy state decodes")
+        migrated.refresh(now: at(30), calendar: cal)
+        check(migrated.balanceSeconds == 190, "Legacy debt refills")
+        p = fresh()
         p.spentSeconds = 1200
         check(p.blockReason(for: fb, now: start.addingTimeInterval(901), curfew: false) != nil, "Daily budget")
         check(p.beginRequest(now: start, curfew: false), "First request")

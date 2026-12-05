@@ -131,7 +131,8 @@ If Curfew saved your sleep or helped you reclaim your evenings, feel free to sup
 
 ### Website limits
 
-YouTube, Instagram and Facebook Marketplace now share a 20-minute daily budget,
-five-minute sessions, and a 15-minute cooldown. Website-only task exceptions use
+YouTube, Instagram and Facebook Marketplace now share a 20-minute daily budget
+and a five-minute balance that refills while you're away (full after 15 minutes).
+Each visit costs at least one minute. Website-only task exceptions use
 separate timers and cannot unlock bedtime curfew. See [the audit and operating
 notes](docs/website-limits.md) for behavior, tests, and practical limits.

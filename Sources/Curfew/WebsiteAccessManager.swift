@@ -95,7 +95,7 @@ public final class WebsiteAccessManager {
     }
 
     public func endSession() {
-        policy.endSession(now: Date())
+        policy.finishVisit(now: Date())
         save()
         FloatingHUDController.shared.hide()
         // The next tick replaces an active monitored tab; other apps stay usable.

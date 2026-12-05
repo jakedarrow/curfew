@@ -474,7 +474,7 @@ func runMain() {
     if let index = CommandLine.arguments.firstIndex(of: "--render-website-preview"),
        CommandLine.arguments.count > index + 1 {
         // A safe UI smoke test: no tracker, bridge, bedtime overlay or timers are started.
-        DaytimeArbitrationModal.shared.present(for: "facebook.com/marketplace", reason: "Your five-minute session has ended. Take a 15-minute off-screen break.")
+        DaytimeArbitrationModal.shared.present(for: "facebook.com/marketplace", reason: "Your browsing balance is refilling. You can open a site again in 3 minutes.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             DaytimeArbitrationModal.shared.renderPreview(to: CommandLine.arguments[index + 1])
             app.terminate(nil)

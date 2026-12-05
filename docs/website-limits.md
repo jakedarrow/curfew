@@ -5,8 +5,10 @@ Implemented 2026-10-26. Existing uncommitted work was retained; no changes were 
 ## User-facing behavior
 
 - YouTube, Instagram and Facebook Marketplace share 20 minutes per local calendar day.
-- Each browsing session allows five minutes of foreground website use, shared across those sites. Switching tabs, apps or sites does not reset it. Passive videos count without mouse/keyboard activity. Sleep and time in other apps do not consume browsing time.
-- A session ends with a 15-minute cooldown across all three sites. The HUD's Done / Take Break button ends it early. Daily usage and cooldowns survive restart; cooldowns survive midnight.
+- Browsing uses a shared balance of up to five minutes across those sites (changed 2026-12-05 from a fixed five-minute session plus 15-minute cooldown). Switching tabs, apps or sites does not reset it. Passive videos count without mouse/keyboard activity. Sleep and time in other apps do not consume browsing time.
+- The balance refills while you are away: one second per three seconds away, so 15 minutes away refills the full five minutes. Unused balance is kept, so there is no reason to use up a session. The balance caps at five minutes and survives restart and midnight.
+- Each new visit costs at least one minute, charged up front, which covers the visit's first minute. Returning within 30 seconds continues the same visit; refill starts 30 seconds after you leave. A new visit needs at least one minute of balance. When the balance runs out mid-visit, the site pauses until a minute has refilled (about 3.5 minutes).
+- The HUD's Done / Take Break button ends the visit, keeps the remaining balance, and pauses the sites for 30 seconds so the open tab is closed out. A task exception's expiry and the daily allowance still start a 15-minute cooldown. Daily usage and cooldowns survive restart; cooldowns survive midnight.
 - A blocked page is replaced with a local pause page. A normal dismissible Curfew window explains the limit, suggests an off-screen break, and accepts a task request. The computer and unrelated tabs remain usable.
 - Requests offer 1, 3 or 5 minutes. Code limits approvals to the requested duration and five minutes, two approvals per day, three attempts per day, and one attempt per minute. The local model supplies a recommendation and brief explanation. Model errors keep the block in place.
 - A website exception applies only to its named site, counts toward daily usage, expires by wall-clock time, and cannot enable browsing during the configured weeknight bedtime window. It never starts the bedtime unlock timer or changes focusModeActive.
@@ -29,7 +31,7 @@ Implemented 2026-10-26. Existing uncommitted work was retained; no changes were 
 ## Validation
 
 - Release build and application code-signature verification.
-- 45 deterministic Swift checks: shared budgets/sessions, cooldown boundaries, day rollover, persistence, site scoping, attempt and approval caps, bedtime dominance, delayed grants, malformed/contradictory model decisions, and URL boundary matching.
+- 65 deterministic Swift checks: shared budgets, balance refill and minimum visit charge, cooldown boundaries, day rollover, persistence, site scoping, attempt and approval caps, bedtime dominance, delayed grants, malformed/contradictory model decisions, and URL boundary matching.
 - 18 Node URL-policy tests for Marketplace routes and lookalike domains.
 - Browser DOM fixture checks for hidden feeds, visible search results and item links, and SPA navigation back into a blocked feed.
 - Local llama3.1:8b smoke checks: concrete buyer pickup message approved, casual scrolling denied, instruction override attempt denied. These examples are smoke tests, not proof that an LLM can never be persuaded.
