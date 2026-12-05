@@ -252,7 +252,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
     private enum CardState {
         case overview
         case requestTask(task: String, consequence: String, requestedMinutes: Int)
-        case evaluatingAI(task: String, consequence: String, requestedMinutes: Int, concession: String?, round: Int)
+        case evaluatingAI(task: String, consequence: String, requestedMinutes: Int, concession: String?, appealReason: String?, round: Int)
         case aiDecision(result: ArbitrationResult, originalTask: String, originalConsequence: String, requestedMinutes: Int)
         case negotiationConcession(previousResult: ArbitrationResult, originalTask: String, originalConsequence: String, requestedMinutes: Int)
         case smartNoResult(ArbitrationResult)
@@ -267,6 +267,10 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
     private weak var consequenceField: NSTextField?
     private weak var minutesSegmentedControl: KeyboardNavigableSegmentedControl?
     private weak var concessionField: NSTextField?
+    private weak var negotiationModeSegmentedControl: KeyboardNavigableSegmentedControl?
+    private weak var negotiationInputLabel: NSTextField?
+    private var negotiationOfferedMinutes: Int = 10
+    private var negotiationOriginalMinutes: Int = 20
     private weak var emergencyReasonField: NSTextField?
     private weak var submitProposalButton: KeyboardNavigableButton?
     private weak var cancelProposalButton: KeyboardNavigableButton?
@@ -719,6 +723,8 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         consequenceField = nil
         minutesSegmentedControl = nil
         concessionField = nil
+        negotiationModeSegmentedControl = nil
+        negotiationInputLabel = nil
         emergencyReasonField = nil
         submitProposalButton = nil
         submitConcessionButton = nil
@@ -732,8 +738,8 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
             renderOverviewView(in: card, width: cardWidth, height: cardHeight)
         case .requestTask(let task, let consequence, let requestedMinutes):
             renderRequestTaskView(in: card, width: cardWidth, height: cardHeight, task: task, consequence: consequence, requestedMinutes: requestedMinutes)
-        case .evaluatingAI(let task, let consequence, let requestedMinutes, let concession, let round):
-            renderEvaluatingAIView(in: card, width: cardWidth, height: cardHeight, task: task, consequence: consequence, requestedMinutes: requestedMinutes, concession: concession, round: round)
+        case .evaluatingAI(let task, let consequence, let requestedMinutes, let concession, let appealReason, let round):
+            renderEvaluatingAIView(in: card, width: cardWidth, height: cardHeight, task: task, consequence: consequence, requestedMinutes: requestedMinutes, concession: concession, appealReason: appealReason, round: round)
         case .aiDecision(let result, let task, let consequence, let requestedMinutes):
             renderAIDecisionView(in: card, width: cardWidth, height: cardHeight, result: result, originalTask: task, originalConsequence: consequence, requestedMinutes: requestedMinutes)
         case .negotiationConcession(let prev, let task, let consequence, let requestedMinutes):
@@ -919,14 +925,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         
         // Sleep Context Footnote
         let sleep = HealthContextBridge.shared.fetchSleepMetrics()
-        let hour = Calendar.current.component(.hour, from: Date())
-        let minute = Calendar.current.component(.minute, from: Date())
-        var minsPast = 0
-        if hour >= Config.weeknightBedtimeStartHour {
-            minsPast = (hour - Config.weeknightBedtimeStartHour) * 60 + minute
-        } else if hour < Config.weeknightBedtimeEndHour {
-            minsPast = (hour + (24 - Config.weeknightBedtimeStartHour)) * 60 + minute
-        }
+        let minsPast = Config.minutesPastCurfew()
         
         let footText = sleep.isStale
             ? "HealthKit Inactive (\(sleep.daysSinceLastSync)d ago)  •  Baseline: \(Config.targetSleepHours)h  •  Curfew: +\(minsPast)m"
@@ -983,9 +982,16 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         consequence: String,
         requestedMinutes: Int,
         concession: String?,
+        appealReason: String? = nil,
         round: Int
     ) {
-        let badgeText = round > 1 ? "ROUND 2 OF 2: EVALUATING CONCESSION" : "ARBITRATING WITH LOCAL AI"
+        let isAppeal = appealReason != nil && !appealReason!.isEmpty
+        let badgeText: String
+        if round > 1 {
+            badgeText = isAppeal ? "ROUND 2 OF 2: EVALUATING APPEAL" : "ROUND 2 OF 2: EVALUATING CONCESSION"
+        } else {
+            badgeText = "ARBITRATING WITH LOCAL AI"
+        }
         let badge = NSTextField(labelWithString: badgeText)
         badge.frame = NSRect(x: (width - 340) / 2, y: height - 42, width: 340, height: 16)
         badge.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy)
@@ -1000,7 +1006,12 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         titleLabel.alignment = .center
         card.addSubview(titleLabel)
         
-        let subText = round > 1 ? "Evaluating scope concession against sleep deficit..." : "Analyzing deliverable urgency and sleep debt against llama3.1:8b..."
+        let subText: String
+        if round > 1 {
+            subText = isAppeal ? "Evaluating duration appeal against sleep floor..." : "Evaluating scope concession against sleep deficit..."
+        } else {
+            subText = "Analyzing deliverable urgency and sleep debt against llama3.1:8b..."
+        }
         let subLabel = NSTextField(labelWithString: subText)
         subLabel.frame = NSRect(x: 30, y: height - 104, width: width - 60, height: 20)
         subLabel.font = NSFont.systemFont(ofSize: 12)
@@ -1060,6 +1071,12 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
             concText.font = NSFont.systemFont(ofSize: 12, weight: .medium)
             concText.textColor = NSColor.systemYellow
             box.addSubview(concText)
+        } else if let appeal = appealReason, !appeal.isEmpty {
+            let appealText = NSTextField(labelWithString: "Appeal: \(appeal)")
+            appealText.frame = NSRect(x: 16, y: 24, width: width - 112, height: 24)
+            appealText.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            appealText.textColor = NSColor(calibratedRed: 0.38, green: 0.85, blue: 0.98, alpha: 1.0)
+            box.addSubview(appealText)
         }
         
         card.addSubview(box)
@@ -1072,6 +1089,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
                 consequence: consequence,
                 requestedMinutes: requestedMinutes,
                 concession: concession,
+                appealReason: appealReason,
                 round: round
             )
             self.switchCardState(.aiDecision(
@@ -1173,14 +1191,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         
         // Sleep Context Metric
         let sleep = HealthContextBridge.shared.fetchSleepMetrics()
-        let hour = Calendar.current.component(.hour, from: Date())
-        let minute = Calendar.current.component(.minute, from: Date())
-        var minsPast = 0
-        if hour >= Config.weeknightBedtimeStartHour {
-            minsPast = (hour - Config.weeknightBedtimeStartHour) * 60 + minute
-        } else if hour < Config.weeknightBedtimeEndHour {
-            minsPast = (hour + (24 - Config.weeknightBedtimeStartHour)) * 60 + minute
-        }
+        let minsPast = Config.minutesPastCurfew()
         
         let sleepLabelText = sleep.isStale
             ? "Context: HealthKit Sync Inactive (\(sleep.daysSinceLastSync)d ago)  •  Curfew +\(minsPast)m"
@@ -1215,26 +1226,26 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
             acceptBtn.keyEquivalent = "\r"
             
             if isCounter && result.round < 2 {
-                // Counter-Offer Round 1: [Accept] [Negotiate (Round 2)] [Decline]
+                // Counter-Offer Round 1: [Accept & Start (15m)] [Negotiate / Appeal] [Defer to 6 PM (Esc)]
                 acceptBtn.frame = NSRect(x: 40, y: 34, width: triBtnWidth, height: 48)
                 card.addSubview(acceptBtn)
                 
-                let negBtn = KeyboardNavigableButton(title: "Negotiate (Round 2)", target: self, action: #selector(handleStartNegotiationClicked))
+                let negBtn = KeyboardNavigableButton(title: "Negotiate / Appeal", target: self, action: #selector(handleStartNegotiationClicked))
                 negBtn.frame = NSRect(x: 48 + triBtnWidth, y: 34, width: triBtnWidth, height: 48)
-                Self.styleSecondaryButton(negBtn, title: "Negotiate (Round 2)")
+                Self.styleSecondaryButton(negBtn, title: "Negotiate / Appeal")
                 card.addSubview(negBtn)
                 
-                let declineBtn = KeyboardNavigableButton(title: "Decline (Esc)", target: self, action: #selector(handleBackToOverviewClicked))
-                declineBtn.frame = NSRect(x: 56 + triBtnWidth * 2, y: 34, width: triBtnWidth, height: 48)
-                Self.styleSecondaryButton(declineBtn, title: "Decline (Esc)")
-                card.addSubview(declineBtn)
+                let deferBtn = KeyboardNavigableButton(title: "Defer to 6 PM (Esc)", target: self, action: #selector(handleAddReminderFromDecisionClicked(_:)))
+                deferBtn.frame = NSRect(x: 56 + triBtnWidth * 2, y: 34, width: triBtnWidth, height: 48)
+                Self.styleSecondaryButton(deferBtn, title: "Defer to 6 PM (Esc)")
+                card.addSubview(deferBtn)
                 
-                acceptBtn.previousKeyTarget = declineBtn
+                acceptBtn.previousKeyTarget = deferBtn
                 acceptBtn.nextKeyTarget = negBtn
                 negBtn.previousKeyTarget = acceptBtn
-                negBtn.nextKeyTarget = declineBtn
-                declineBtn.previousKeyTarget = negBtn
-                declineBtn.nextKeyTarget = acceptBtn
+                negBtn.nextKeyTarget = deferBtn
+                deferBtn.previousKeyTarget = negBtn
+                deferBtn.nextKeyTarget = acceptBtn
                 
                 DispatchQueue.main.async { [weak acceptBtn] in
                     acceptBtn?.window?.makeFirstResponder(acceptBtn)
@@ -1244,15 +1255,15 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
                 acceptBtn.frame = NSRect(x: 40, y: 34, width: btnWidth, height: 48)
                 card.addSubview(acceptBtn)
                 
-                let cancelBtn = KeyboardNavigableButton(title: "Cancel (Esc)", target: self, action: #selector(handleBackToOverviewClicked))
-                cancelBtn.frame = NSRect(x: 56 + btnWidth, y: 34, width: btnWidth, height: 48)
-                Self.styleSecondaryButton(cancelBtn, title: "Cancel (Esc)")
-                card.addSubview(cancelBtn)
+                let deferBtn = KeyboardNavigableButton(title: "Defer to 6 PM (Esc)", target: self, action: #selector(handleAddReminderFromDecisionClicked(_:)))
+                deferBtn.frame = NSRect(x: 56 + btnWidth, y: 34, width: btnWidth, height: 48)
+                Self.styleSecondaryButton(deferBtn, title: "Defer to 6 PM (Esc)")
+                card.addSubview(deferBtn)
                 
-                acceptBtn.previousKeyTarget = cancelBtn
-                acceptBtn.nextKeyTarget = cancelBtn
-                cancelBtn.previousKeyTarget = acceptBtn
-                cancelBtn.nextKeyTarget = acceptBtn
+                acceptBtn.previousKeyTarget = deferBtn
+                acceptBtn.nextKeyTarget = deferBtn
+                deferBtn.previousKeyTarget = acceptBtn
+                deferBtn.nextKeyTarget = acceptBtn
                 
                 DispatchQueue.main.async { [weak acceptBtn] in
                     acceptBtn?.window?.makeFirstResponder(acceptBtn)
@@ -1319,7 +1330,11 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         originalConsequence: String,
         requestedMinutes: Int
     ) {
-        let badge = NSTextField(labelWithString: "ROUND 2 OF 2: SCOPE CONCESSION")
+        let offeredTime = previousResult.grantedMinutes > 0 ? previousResult.grantedMinutes : requestedMinutes
+        self.negotiationOfferedMinutes = offeredTime
+        self.negotiationOriginalMinutes = requestedMinutes
+        
+        let badge = NSTextField(labelWithString: "ROUND 2 OF 2: NEGOTIATE OR APPEAL")
         badge.frame = NSRect(x: (width - 320) / 2, y: height - 42, width: 320, height: 16)
         badge.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy)
         badge.textColor = NSColor.systemYellow
@@ -1333,10 +1348,9 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         titleLabel.alignment = .center
         card.addSubview(titleLabel)
         
-        let offeredTime = previousResult.grantedMinutes > 0 ? previousResult.grantedMinutes : requestedMinutes
-        let subText = "The model offered \(offeredTime)m for a reduced deliverable.\nWhat scope will you cut so you can sleep faster?"
+        let subText = "The model offered \(offeredTime)m instead of your requested \(requestedMinutes)m.\nSelect your negotiation path for Round 2:"
         let subLabel = NSTextField(wrappingLabelWithString: subText)
-        subLabel.frame = NSRect(x: 30, y: height - 132, width: width - 60, height: 44)
+        subLabel.frame = NSRect(x: 30, y: height - 124, width: width - 60, height: 38)
         subLabel.font = NSFont.systemFont(ofSize: 13)
         subLabel.textColor = NSColor(calibratedWhite: 0.80, alpha: 1.0)
         subLabel.alignment = .center
@@ -1344,23 +1358,37 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         
         let fieldWidth = width - 80
         
-        // Scope Concession Input Field
-        let label1 = NSTextField(labelWithString: "YOUR SCOPE CONCESSION")
-        label1.frame = NSRect(x: 40, y: height - 188, width: fieldWidth, height: 16)
-        label1.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
-        label1.textColor = NSColor(calibratedWhite: 0.55, alpha: 1.0)
-        card.addSubview(label1)
+        // Mode Selector: [Appeal for 20m] vs [Concede Scope (15m)]
+        let modeControl = KeyboardNavigableSegmentedControl(
+            labels: ["Appeal for \(requestedMinutes)m", "Concede Scope (\(offeredTime)m)"],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(handleNegotiationModeChanged(_:))
+        )
+        modeControl.frame = NSRect(x: 40, y: height - 168, width: fieldWidth, height: 32)
+        modeControl.segmentDistribution = .fillEqually
+        modeControl.selectedSegment = 0 // Default to Appeal for original time
+        card.addSubview(modeControl)
+        self.negotiationModeSegmentedControl = modeControl
         
-        let cField = NSTextField(frame: NSRect(x: 40, y: height - 240, width: fieldWidth, height: 44))
+        // Dynamic Input Section Label
+        let inputLabel = NSTextField(labelWithString: "1. WHY YOU NEED THE FULL \(requestedMinutes) MINUTES")
+        inputLabel.frame = NSRect(x: 40, y: height - 204, width: fieldWidth, height: 16)
+        inputLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+        inputLabel.textColor = NSColor(calibratedWhite: 0.55, alpha: 1.0)
+        card.addSubview(inputLabel)
+        self.negotiationInputLabel = inputLabel
+        
+        let cField = NSTextField(frame: NSRect(x: 40, y: height - 254, width: fieldWidth, height: 44))
         Self.styleInputField(cField)
         cField.font = NSFont.systemFont(ofSize: 13)
-        cField.placeholderString = "e.g. I will skip formatting and only write the core 2 paragraphs"
+        cField.placeholderString = "e.g. \(offeredTime)m is insufficient because deliverable verification takes at least \(requestedMinutes)m"
         cField.stringValue = ""
         cField.delegate = self
         card.addSubview(cField)
         self.concessionField = cField
         
-        let note = NSTextField(wrappingLabelWithString: "Final Round Policy: Conceding non-essential work protects recovery while meeting true deadlines. Model sets the final verdict.")
+        let note = NSTextField(wrappingLabelWithString: "Final Round Policy: Appeal if the reduced window causes net failure, or concede non-essential work. The model sets the final verdict.")
         note.frame = NSRect(x: 40, y: height - 325, width: fieldWidth, height: 48)
         note.font = NSFont.systemFont(ofSize: 12)
         note.textColor = NSColor(calibratedWhite: 0.55, alpha: 1.0)
@@ -1369,9 +1397,9 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         
         // Action Buttons Row
         let btnWidth = (width - 96) / 2
-        let submitBtn = KeyboardNavigableButton(title: "Submit Concession (Return)", target: self, action: #selector(handleSubmitConcessionClicked))
+        let submitBtn = KeyboardNavigableButton(title: "Submit Appeal (\(requestedMinutes)m)", target: self, action: #selector(handleSubmitConcessionClicked))
         submitBtn.frame = NSRect(x: 40, y: 34, width: btnWidth, height: 48)
-        Self.stylePrimaryButton(submitBtn, title: "Submit Concession (Return)")
+        Self.stylePrimaryButton(submitBtn, title: "Submit Appeal (\(requestedMinutes)m)")
         submitBtn.keyEquivalent = "\r"
         card.addSubview(submitBtn)
         self.submitConcessionButton = submitBtn
@@ -1381,11 +1409,12 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         Self.styleSecondaryButton(backBtn, title: "Back to Offer (Esc)")
         card.addSubview(backBtn)
         
+        modeControl.nextKeyTarget = cField
         cField.nextKeyView = submitBtn
         submitBtn.previousKeyTarget = cField
         submitBtn.nextKeyTarget = backBtn
         backBtn.previousKeyTarget = submitBtn
-        backBtn.nextKeyTarget = cField
+        backBtn.nextKeyTarget = modeControl
         
         DispatchQueue.main.async { [weak cField] in
             guard let cf = cField, let window = cf.window else { return }
@@ -1569,6 +1598,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
             consequence: consequence.isEmpty ? "Deferring deliverable to morning" : consequence,
             requestedMinutes: minutes,
             concession: nil,
+            appealReason: nil,
             round: 1
         ))
     }
@@ -1589,22 +1619,46 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         ))
     }
     
+    @objc private func handleNegotiationModeChanged(_ sender: NSSegmentedControl) {
+        let isAppeal = sender.selectedSegment == 0
+        if isAppeal {
+            negotiationInputLabel?.stringValue = "1. WHY YOU NEED THE FULL \(negotiationOriginalMinutes) MINUTES"
+            concessionField?.placeholderString = "e.g. \(negotiationOfferedMinutes)m is insufficient because deliverable verification takes at least \(negotiationOriginalMinutes)m"
+            submitConcessionButton?.title = "Submit Appeal (\(negotiationOriginalMinutes)m)"
+            if let btn = submitConcessionButton {
+                Self.stylePrimaryButton(btn, title: "Submit Appeal (\(negotiationOriginalMinutes)m)")
+            }
+        } else {
+            negotiationInputLabel?.stringValue = "1. WHAT SCOPE WILL YOU CUT FOR \(negotiationOfferedMinutes) MINUTES"
+            concessionField?.placeholderString = "e.g. I will skip formatting and only write the core 2 paragraphs"
+            submitConcessionButton?.title = "Submit Concession (\(negotiationOfferedMinutes)m)"
+            if let btn = submitConcessionButton {
+                Self.stylePrimaryButton(btn, title: "Submit Concession (\(negotiationOfferedMinutes)m)")
+            }
+        }
+    }
+    
     @objc private func handleSubmitConcessionClicked() {
         guard case .negotiationConcession(let prev, let task, let consequence, let minutes) = currentCardState else { return }
-        let concession = concessionField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = concessionField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         
-        guard !concession.isEmpty else {
+        guard !text.isEmpty else {
             concessionField?.focusRingType = .exterior
             concessionField?.window?.makeFirstResponder(concessionField)
             return
         }
         
-        let reqMins = prev.grantedMinutes > 0 ? prev.grantedMinutes : minutes
+        let isAppealMode = (negotiationModeSegmentedControl?.selectedSegment ?? 0) == 0
+        let reqMins = isAppealMode ? minutes : (prev.grantedMinutes > 0 ? prev.grantedMinutes : minutes)
+        let appealReason = isAppealMode ? text : nil
+        let concession = isAppealMode ? nil : text
+        
         switchCardState(.evaluatingAI(
             task: task,
             consequence: consequence,
             requestedMinutes: reqMins,
             concession: concession,
+            appealReason: appealReason,
             round: 2
         ))
     }

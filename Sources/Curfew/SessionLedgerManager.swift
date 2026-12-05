@@ -144,6 +144,22 @@ public final class SessionLedgerManager: @unchecked Sendable {
         saveLocked()
     }
     
+    /// Records a user appeal for original duration in Round 2 of negotiation
+    public func recordUserAppeal(appealReason: String, requestedMinutes: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        checkNightRolloverLocked()
+        
+        let timeStr = SessionTurn.currentTimestamp()
+        let messageText = """
+        [\(timeStr)] Appeal for Original Duration (\(requestedMinutes)m) (Round 2):
+        "\(appealReason)"
+        """
+        
+        ledger.turns.append(SessionTurn(role: "user", content: messageText, timestamp: timeStr))
+        saveLocked()
+    }
+    
     /// Records a user concession in Round 2 of negotiation
     public func recordUserConcession(concession: String) {
         lock.lock()

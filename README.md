@@ -15,7 +15,7 @@ Curfew eliminates late-night doomscrolling and midnight rabbit holes by locking 
 
 ### What it does
 
-* **Enforced Bedtime Lock:** When your curfew window starts (default 10:00 PM), Curfew renders a full-screen, system-level lock screen with progressive warning pulses (15 min, 5 min, 1 min) before engagement.
+* **Enforced Bedtime Lock:** When your curfew window starts (default 10:00 PM on weeknights while on your designated home Wi-Fi network, such as `wuffen`), Curfew renders a full-screen, system-level lock screen with progressive warning pulses (15 min, 5 min, 1 min) before engagement. Outside of these bounds (away networks or weekends), limiting is automatically disabled.
 * **Smart AI Task Arbitrator:** Need to request a late-night extension? Curfew queries a local LLM via [Ollama](https://ollama.ai) (`llama3.1:8b`) with Chain-of-Thought reasoning to evaluate deliverable clarity, urgency, and bedtime procrastination.
 * **Persistent Multi-Turn Session Memory:** Retains tonight's requests, counter-offers, and concessions in `~/.config/curfew/session_ledger.json` like a continuous conversation. The agent remembers all previous interactions throughout the night and prevents badgering naturally without artificial state machines.
 * **Static GPU Prefix Caching:** Uses a 100% static system prompt allowing Ollama to reuse GPU KV attention caches across requests, dropping prompt evaluation times to <80ms.
@@ -53,7 +53,14 @@ cd curfew
 
 `bundle_app.sh` compiles the release binary, generates the high-resolution app icon, packages `/Applications/Curfew.app`, and registers it cleanly with LaunchServices.
 
-To launch Curfew at login, open **System Settings > General > Login Items** and add `/Applications/Curfew.app`.
+Curfew always starts at login. The installer creates a per-user launchd service
+with automatic recovery after exits or crashes; a main-loop watchdog recovers
+from hangs. There is no in-app login toggle or Quit menu. Opening the app ensures
+the managed service is running. Emergency unlock controls remain available.
+
+For maintenance, `Curfew --install-startup` stages the login service without
+starting it; `Curfew --activate-startup` explicitly activates it. If you are
+already past bedtime, activation may immediately show the curfew lock.
 
 ---
 
@@ -64,12 +71,14 @@ Curfew works out-of-the-box with sensible defaults. To customize your schedule, 
 ```json
 {
   "weeknightBedtimeStartHour": 22,
+  "weeknightBedtimeStartMinute": 0,
   "weeknightBedtimeEndHour": 5,
+  "curfewWifiSSIDs": ["wuffen"],
   "targetSleepHours": 8.0,
   "minimumAcceptableSleepHours": 7.0,
   "girlfriendContact": "+14255550199",
   "chimeIntervalSeconds": 60.0,
-  "homeWifiSSIDs": ["MyHomeNetwork"],
+  "homeWifiSSIDs": ["wuffen"],
   "workWifiSSIDs": ["OfficeWiFi"],
   "girlfriendWifiSSIDs": ["PartnerWiFi"],
   "weekendAllowedApps": [
@@ -119,3 +128,10 @@ If Curfew saved your sleep or helped you reclaim your evenings, feel free to sup
 ### License
 
 [MIT](LICENSE) © 2026 Jake Darrow
+
+### Website limits
+
+YouTube, Instagram and Facebook Marketplace now share a 20-minute daily budget,
+five-minute sessions, and a 15-minute cooldown. Website-only task exceptions use
+separate timers and cannot unlock bedtime curfew. See [the audit and operating
+notes](docs/website-limits.md) for behavior, tests, and practical limits.

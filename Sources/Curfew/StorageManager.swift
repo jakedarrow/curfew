@@ -10,9 +10,48 @@ public struct AppState: Codable, Sendable {
     public var consecutiveBypassesTonight: Int
     public var allowedApps: [String]
     public var blockedApps: [String]
+    public var domainSecondsSpentToday: [String: Int]
     
     public var isQuotaExceeded: Bool {
         return todayMinutesSpent >= dailyLimitMinutes
+    }
+    
+    public init(
+        focusModeActive: Bool,
+        currentSessionName: String,
+        dailyLimitMinutes: Int,
+        todayMinutesSpent: Int,
+        todayActiveSeconds: Int,
+        lastDateString: String,
+        consecutiveBypassesTonight: Int,
+        allowedApps: [String],
+        blockedApps: [String],
+        domainSecondsSpentToday: [String: Int] = [:]
+    ) {
+        self.focusModeActive = focusModeActive
+        self.currentSessionName = currentSessionName
+        self.dailyLimitMinutes = dailyLimitMinutes
+        self.todayMinutesSpent = todayMinutesSpent
+        self.todayActiveSeconds = todayActiveSeconds
+        self.lastDateString = lastDateString
+        self.consecutiveBypassesTonight = consecutiveBypassesTonight
+        self.allowedApps = allowedApps
+        self.blockedApps = blockedApps
+        self.domainSecondsSpentToday = domainSecondsSpentToday
+    }
+    
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.focusModeActive = try container.decodeIfPresent(Bool.self, forKey: .focusModeActive) ?? false
+        self.currentSessionName = try container.decodeIfPresent(String.self, forKey: .currentSessionName) ?? "Deep Focus"
+        self.dailyLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .dailyLimitMinutes) ?? Config.defaultDailyLimitMinutes
+        self.todayMinutesSpent = try container.decodeIfPresent(Int.self, forKey: .todayMinutesSpent) ?? 0
+        self.todayActiveSeconds = try container.decodeIfPresent(Int.self, forKey: .todayActiveSeconds) ?? 0
+        self.lastDateString = try container.decodeIfPresent(String.self, forKey: .lastDateString) ?? ""
+        self.consecutiveBypassesTonight = try container.decodeIfPresent(Int.self, forKey: .consecutiveBypassesTonight) ?? 0
+        self.allowedApps = try container.decodeIfPresent([String].self, forKey: .allowedApps) ?? Config.weekendAllowedApps
+        self.blockedApps = try container.decodeIfPresent([String].self, forKey: .blockedApps) ?? ["YouTube", "Twitter", "X", "TikTok", "Instagram"]
+        self.domainSecondsSpentToday = try container.decodeIfPresent([String: Int].self, forKey: .domainSecondsSpentToday) ?? [:]
     }
     
     public static var `default`: AppState {
@@ -25,7 +64,8 @@ public struct AppState: Codable, Sendable {
             lastDateString: DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none),
             consecutiveBypassesTonight: 0,
             allowedApps: Config.weekendAllowedApps,
-            blockedApps: ["YouTube", "Twitter", "X", "TikTok", "Instagram"]
+            blockedApps: ["YouTube", "Twitter", "X", "TikTok", "Instagram"],
+            domainSecondsSpentToday: [:]
         )
     }
 }
@@ -78,6 +118,38 @@ public final class StorageManager: @unchecked Sendable {
         save()
     }
     
+    /// Increments tracked active seconds for a specific domain/app (e.g. "youtube.com").
+    public func addDomainSeconds(_ seconds: Int, for domainKey: String) {
+        guard seconds > 0 else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        
+        checkDayRolloverLocked()
+        let current = state.domainSecondsSpentToday[domainKey] ?? 0
+        state.domainSecondsSpentToday[domainKey] = current + seconds
+        save()
+    }
+    
+    /// Returns total seconds spent today on a domain.
+    public func getDomainSecondsSpent(for domainKey: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        checkDayRolloverLocked()
+        return state.domainSecondsSpentToday[domainKey] ?? 0
+    }
+    
+    /// Returns remaining seconds for a domain given its configured quota in minutes.
+    public func remainingDomainSeconds(for domainKey: String, quotaMinutes: Int) -> Int {
+        let spent = getDomainSecondsSpent(for: domainKey)
+        let totalAllowed = quotaMinutes * 60
+        return max(0, totalAllowed - spent)
+    }
+    
+    /// Checks if a domain's daily quota in minutes is exhausted.
+    public func isDomainQuotaExceeded(for domainKey: String, quotaMinutes: Int) -> Bool {
+        return remainingDomainSeconds(for: domainKey, quotaMinutes: quotaMinutes) <= 0
+    }
+    
     /// Sets a new daily limit quota in minutes.
     public func setDailyLimit(minutes: Int) {
         update { s in
@@ -122,6 +194,7 @@ public final class StorageManager: @unchecked Sendable {
             state.todayMinutesSpent = 0
             state.todayActiveSeconds = 0
             state.consecutiveBypassesTonight = 0
+            state.domainSecondsSpentToday = [:]
             save()
         }
     }

@@ -12,9 +12,12 @@ public final class FloatingHUDController: NSObject {
     
     public var onTaskCompleteClicked: (() -> Void)?
     public var onEmergencyResolveClicked: (() -> Void)?
+    public var onRequestExtensionClicked: ((_ domain: String) -> Void)?
     
     private var isEmergencyMode: Bool = false
     private var isWarningMode: Bool = false
+    public private(set) var isDomainQuotaMode: Bool = false
+    public private(set) var currentDomain: String = ""
     private var warningDismissTimer: Timer?
     
     private override init() {
@@ -24,6 +27,7 @@ public final class FloatingHUDController: NSObject {
     public func show(taskName: String, suggestedScope: String? = nil, initialSeconds: Int) {
         isEmergencyMode = false
         isWarningMode = false
+        isDomainQuotaMode = false
         warningDismissTimer?.invalidate()
         if window == nil {
             createWindow()
@@ -36,6 +40,7 @@ public final class FloatingHUDController: NSObject {
     public func showEmergency(reason: String) {
         isEmergencyMode = true
         isWarningMode = false
+        isDomainQuotaMode = false
         warningDismissTimer?.invalidate()
         if window == nil {
             createWindow()
@@ -48,6 +53,7 @@ public final class FloatingHUDController: NSObject {
     public func showPreLockWarning(minutesRemaining: Int) {
         isEmergencyMode = false
         isWarningMode = true
+        isDomainQuotaMode = false
         warningDismissTimer?.invalidate()
         if window == nil {
             createWindow()
@@ -67,10 +73,95 @@ public final class FloatingHUDController: NSObject {
         self.warningDismissTimer = timer
     }
     
+    public func showDomainQuota(domain: String, secondsRemaining: Int) {
+        guard !isEmergencyMode && !ChimeTimerManager.shared.isSessionActive else { return }
+        isDomainQuotaMode = true
+        isWarningMode = false
+        currentDomain = domain
+        warningDismissTimer?.invalidate()
+        if window == nil {
+            createWindow()
+        }
+        
+        let mins = max(0, secondsRemaining) / 60
+        let secs = max(0, secondsRemaining) % 60
+        primaryLabel?.stringValue = String(format: "%02d:%02d", mins, secs)
+        primaryLabel?.textColor = secondsRemaining < 120 ? NSColor.systemOrange : NSColor(calibratedRed: 0.38, green: 0.85, blue: 0.98, alpha: 1.0)
+        
+        let domainLabel = domain.replacingOccurrences(of: ".com", with: "").capitalized
+        secondaryLabel?.stringValue = "\(domainLabel) Quota"
+        
+        actionButton?.title = "Close Tab"
+        actionButton?.target = self
+        actionButton?.action = #selector(handleCloseTabClicked)
+        
+        visualEffect?.layer?.borderColor = NSColor(calibratedRed: 0.38, green: 0.85, blue: 0.98, alpha: 0.3).cgColor
+        presentWindow()
+    }
+    
+    public func showWebsiteQuota(domain: String, secondsRemaining: Int, isException: Bool) {
+        showDomainQuota(domain: domain, secondsRemaining: secondsRemaining)
+        guard isDomainQuotaMode else { return }
+        secondaryLabel?.stringValue = isException ? "Task exception · \(domain)" : "Shared browsing · \(domain)"
+        actionButton?.title = "Done / Take Break"
+        actionButton?.action = #selector(handleWebsiteDone)
+    }
+
+    @objc private func handleWebsiteDone() {
+        WebsiteAccessManager.shared.endSession()
+    }
+
+    public func showQuotaExhausted(domain: String) {
+        guard !isEmergencyMode && !ChimeTimerManager.shared.isSessionActive else { return }
+        isDomainQuotaMode = true
+        isWarningMode = false
+        currentDomain = domain
+        warningDismissTimer?.invalidate()
+        if window == nil {
+            createWindow()
+        }
+        
+        primaryLabel?.stringValue = "LIMIT"
+        primaryLabel?.textColor = NSColor(calibratedRed: 1.0, green: 0.28, blue: 0.34, alpha: 1.0)
+        
+        let domainLabel = domain.replacingOccurrences(of: ".com", with: "").capitalized
+        secondaryLabel?.stringValue = "\(domainLabel) limit reached"
+        
+        actionButton?.title = "Request Extension"
+        actionButton?.target = self
+        actionButton?.action = #selector(handleRequestExtensionClicked)
+        
+        visualEffect?.layer?.borderColor = NSColor(calibratedRed: 1.0, green: 0.28, blue: 0.34, alpha: 0.5).cgColor
+        presentWindow()
+        
+        let timer = Timer(timeInterval: 12.0, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                if self?.isDomainQuotaMode == true && !ChimeTimerManager.shared.isSessionActive {
+                    self?.hide()
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.warningDismissTimer = timer
+    }
+    
+    @objc private func handleCloseTabClicked() {
+        let app = AppTracker.shared.activeAppName
+        BrowserMonitor.shared.closeActiveTab(for: app)
+        hide()
+    }
+    
+    @objc private func handleRequestExtensionClicked() {
+        let domain = currentDomain
+        hide()
+        onRequestExtensionClicked?(domain)
+    }
+    
     public func hide() {
         warningDismissTimer?.invalidate()
         warningDismissTimer = nil
         isWarningMode = false
+        isDomainQuotaMode = false
         window?.orderOut(nil)
     }
     
@@ -134,7 +225,7 @@ public final class FloatingHUDController: NSObject {
     }
     
     private func configureForPreLockWarning(minutesRemaining: Int) {
-        primaryLabel?.stringValue = "10:00 PM"
+        primaryLabel?.stringValue = Config.bedtimeStartFormatted
         primaryLabel?.textColor = NSColor(calibratedRed: 0.98, green: 0.82, blue: 0.35, alpha: 1.0)
         
         secondaryLabel?.stringValue = "Curfew in \(minutesRemaining)m • Wrap up work"

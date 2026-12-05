@@ -16,7 +16,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var preLockWarningTestMenuItem: NSMenuItem!
     private var fastCountdownTestMenuItem: NSMenuItem!
     private var emergencyUnlockMenuItem: NSMenuItem!
-    private var launchAtLoginMenuItem: NSMenuItem!
     
     private var isSimulatingCurfew: Bool = false
     private var isCurfewManuallySuppressed: Bool = false
@@ -54,7 +53,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateMenuState()
         }
         
-        AppTracker.shared.onActiveTimeTick = { [weak self] _, _ in
+        AppTracker.shared.onHeartbeat = { [weak self] in
             self?.updateMenuState()
         }
         
@@ -91,6 +90,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             StorageManager.shared.update { state in
                 state.focusModeActive = false
             }
+            
             self?.updateMenuState()
         }
         
@@ -101,6 +101,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         FloatingHUDController.shared.onEmergencyResolveClicked = { [weak self] in
             self?.emergencyResolvedAction()
+        }
+        
+        FloatingHUDController.shared.onRequestExtensionClicked = { domain in
+            WebsiteAccessManager.shared.presentRequest()
         }
         
         // Curfew In-Card Callbacks
@@ -146,9 +150,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu = NSMenu()
         
         // Unified Status & Curfew Line
-        statusAndCurfewMenuItem = NSMenuItem(title: "Unrestricted • Curfew at 10:00 PM", action: nil, keyEquivalent: "")
+        statusAndCurfewMenuItem = NSMenuItem(title: "Unrestricted • Curfew at \(Config.bedtimeStartFormatted)", action: nil, keyEquivalent: "")
         statusAndCurfewMenuItem.isEnabled = false
         statusMenu.addItem(statusAndCurfewMenuItem)
+        let websiteItem = NSMenuItem(title: "Website Limits / Request Task Access…", action: #selector(websiteLimitsAction), keyEquivalent: "")
+        websiteItem.target = self
+        statusMenu.addItem(websiteItem)
         
         statusMenu.addItem(NSMenuItem.separator())
         
@@ -198,16 +205,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         statusMenu.addItem(NSMenuItem.separator())
         
-        // Launch at Login
-        launchAtLoginMenuItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        launchAtLoginMenuItem.target = self
-        statusMenu.addItem(launchAtLoginMenuItem)
-        
-        // Quit
-        let quitItem = NSMenuItem(title: "Quit Curfew", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        statusMenu.addItem(quitItem)
-        
+        let startupStatus = NSMenuItem(title: "Starts at login · Automatic recovery enabled", action: nil, keyEquivalent: "")
+        startupStatus.isEnabled = false
+        statusMenu.addItem(startupStatus)
+
         statusItem.menu = statusMenu
     }
     
@@ -219,7 +220,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Curfew", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "Quit Curfew", action: #selector(quitApp), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
         
@@ -241,21 +241,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.mainMenu = mainMenu
     }
     
+    @objc private func websiteLimitsAction() {
+        WebsiteAccessManager.shared.presentRequest()
+    }
+
     func updateMenuState() {
         let chime = ChimeTimerManager.shared
         let state = StorageManager.shared.state
         let isEmergencyActive = state.focusModeActive && state.currentSessionName.starts(with: "Emergency Override")
         
-        // Determine Curfew Window (10:00 PM to 5:00 AM on Weeknights)
-        let hour = Calendar.current.component(.hour, from: Date())
-        let isWeekend = Calendar.current.isDateInWeekend(Date())
-        let isWeeknight = !isWeekend
-        let realCurfew = isWeeknight && (hour >= Config.weeknightBedtimeStartHour || hour < Config.weeknightBedtimeEndHour)
+        // Determine Curfew Window (10:00 PM to 5:00 AM on Weeknights when on Curfew Network / Offline)
+        let now = Date()
+        let isWithinCurfewSchedule = Config.isWithinWeeknightCurfewWindow(for: now)
+        let shouldEnforceNetwork = WiFiTracker.shared.shouldEnforceCurfewNetwork()
+        let isAwayNetwork = WiFiTracker.shared.isConnectedToAwayNetwork
+        let isWeekendNight = Config.isWeekendNight(for: now)
+        
+        let realCurfew = isWithinCurfewSchedule && shouldEnforceNetwork
         
         // Avoid infinite re-lock loop if curfew was manually suppressed by emergency override or test exit
         let isCurfew = (realCurfew && !isCurfewManuallySuppressed) || isSimulatingCurfew
         
-        let curfewHourFormatted = Config.weeknightBedtimeStartHour > 12 ? "\(Config.weeknightBedtimeStartHour - 12):00 PM" : "\(Config.weeknightBedtimeStartHour):00 AM"
+        let curfewHourFormatted = Config.bedtimeStartFormatted
         
         // Global Lock Screen Overlay Controller
         if isCurfew && !chime.isSessionActive && !isEmergencyActive {
@@ -321,7 +328,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 .foregroundColor: isSimulatingCurfew ? NSColor.systemYellow : NSColor.systemRed
             ]
             statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
-        } else if isWeekend {
+        } else if isAwayNetwork && (isWithinCurfewSchedule || Config.isWeeknightEvening(for: now)) {
+            let ssid = WiFiTracker.shared.currentSSID
+            let text = "Away (\(ssid)) • Curfew Inactive"
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 13),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
+        } else if isWeekendNight {
             let text = "Weekend Mode (Unrestricted)"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 13),
@@ -329,7 +344,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             ]
             statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
         } else {
-            let text = isCurfewManuallySuppressed ? "Curfew Manually Unlocked Tonight" : "Unrestricted • Curfew at \(curfewHourFormatted)"
+            let networkLabel = WiFiTracker.shared.isSSIDConfirmed ? " (\(WiFiTracker.shared.currentSSID))" : ""
+            let text = isCurfewManuallySuppressed ? "Curfew Manually Unlocked Tonight" : "Home\(networkLabel) • Curfew at \(curfewHourFormatted)"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 13),
                 .foregroundColor: isCurfewManuallySuppressed ? NSColor.systemOrange : NSColor.labelColor
@@ -339,7 +355,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         untimedDevTestMenuItem.state = (isSimulatingCurfew && testModeDuration == nil) ? .on : .off
         timedDevTestMenuItem.state = (isSimulatingCurfew && testModeDuration != nil) ? .on : .off
-        launchAtLoginMenuItem?.state = isLaunchAtLoginEnabled() ? .on : .off
         
         // Context-sensitive actions
         emergencyResolvedMenuItem.isHidden = !isEmergencyActive
@@ -424,42 +439,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         updateMenuState()
     }
     
-    // MARK: - Launch at Login
-    private func isLaunchAtLoginEnabled() -> Bool {
-        let checkScript = "tell application \"System Events\" to exists (login item \"Curfew\")"
-        if let script = NSAppleScript(source: checkScript) {
-            var error: NSDictionary?
-            let res = script.executeAndReturnError(&error)
-            if error == nil && res.booleanValue {
-                return true
-            }
-        }
-        return false
-    }
-    
-    @objc private func toggleLaunchAtLogin() {
-        let currentlyEnabled = isLaunchAtLoginEnabled()
-        if currentlyEnabled {
-            let removeScript = "tell application \"System Events\" to if exists (login item \"Curfew\") then delete (login item \"Curfew\")"
-            if let script = NSAppleScript(source: removeScript) {
-                var error: NSDictionary?
-                script.executeAndReturnError(&error)
-            }
-        } else {
-            let addScript = "tell application \"System Events\" to if not (exists (login item \"Curfew\")) then make new login item at end with properties {path:\"/Applications/Curfew.app\", hidden:false, name:\"Curfew\"}"
-            if let script = NSAppleScript(source: addScript) {
-                var error: NSDictionary?
-                script.executeAndReturnError(&error)
-            }
-        }
-        updateMenuState()
-    }
-    
-    @objc private func quitApp() {
-        SafetyBypassManager.shared.stop()
-        CurfewLockScreenController.shared.unlockAllScreens()
-        NSApplication.shared.terminate(nil)
-    }
+
 }
 
 // Entry Point
@@ -467,6 +447,52 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 func runMain() {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
+    if CommandLine.arguments.contains("--install-startup") {
+        do { try StartupService.install(); print("Installed login service; not activated.") }
+        catch { FileHandle.standardError.write(Data("Startup install failed: \(error)\n".utf8)); exit(1) }
+        return
+    }
+    if CommandLine.arguments.contains("--activate-startup") {
+        do { try StartupService.install(); try StartupService.start(); print("Startup service activated.") }
+        catch { FileHandle.standardError.write(Data("Startup activation failed: \(error)\n".utf8)); exit(1) }
+        return
+    }
+    if let index = CommandLine.arguments.firstIndex(of: "--check-browser-access"),
+       CommandLine.arguments.count > index + 1 {
+        let browser = CommandLine.arguments[index + 1]
+        let url = BrowserMonitor.shared.getActiveURL(for: browser)
+        let result: [String: String] = [
+            "browser": browser,
+            "status": url == nil ? "unavailable" : "connected",
+            "monitoredSite": url.flatMap(WebsitePolicy.domain(for:)) ?? "none",
+            "error": BrowserMonitor.shared.lastReadError ?? ""
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: result),
+           let text = String(data: data, encoding: .utf8) { print(text) }
+        return
+    }
+    if let index = CommandLine.arguments.firstIndex(of: "--render-website-preview"),
+       CommandLine.arguments.count > index + 1 {
+        // A safe UI smoke test: no tracker, bridge, bedtime overlay or timers are started.
+        DaytimeArbitrationModal.shared.present(for: "facebook.com/marketplace", reason: "Your five-minute session has ended. Take a 15-minute off-screen break.")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            DaytimeArbitrationModal.shared.renderPreview(to: CommandLine.arguments[index + 1])
+            app.terminate(nil)
+        }
+        app.run()
+        return
+    }
+    do {
+        try StartupService.install()
+        if ProcessInfo.processInfo.environment[StartupService.managedEnvironmentKey] != "1" {
+            try StartupService.start()
+            return
+        }
+    } catch {
+        FileHandle.standardError.write(Data("[Curfew] Startup supervision failed: \(error)\n".utf8))
+        // Continue enforcing rather than silently exiting if launchd is unavailable.
+    }
+    MainLoopWatchdog.shared.start()
     let delegate = AppDelegate()
     app.delegate = delegate
     app.run()

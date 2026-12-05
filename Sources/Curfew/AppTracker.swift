@@ -7,11 +7,14 @@ public final class AppTracker {
     
     public private(set) var activeAppName: String = "Finder"
     public private(set) var activeAppBundleId: String = ""
+    public private(set) var lastProductiveAppName: String = "Finder"
+    public private(set) var currentDistractionDomain: String? = nil
     public private(set) var isUserActive: Bool = true
     public private(set) var idleSeconds: Double = 0.0
     
     // Callbacks
     public var onAppChanged: ((String) -> Void)?
+    public var onHeartbeat: (() -> Void)?
     public var onActiveTimeTick: ((_ todayMinutes: Int, _ isQuotaExceeded: Bool) -> Void)?
     public var onPreLockWarning: ((_ minutesUntilCurfew: Int) -> Void)?
     public var onSystemWoke: (() -> Void)?
@@ -70,6 +73,9 @@ public final class AppTracker {
     private func timerTick() {
         guard !isTrackingPaused else { return }
         
+        // Bedtime enforcement is independent of idle/input and browser accounting.
+        onHeartbeat?()
+
         // 1. Check system idle time using CoreGraphics event source
         if let eventType = CGEventType(rawValue: ~0) {
             let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: eventType)
@@ -86,34 +92,40 @@ public final class AppTracker {
             let state = StorageManager.shared.state
             onActiveTimeTick?(state.todayMinutesSpent, state.isQuotaExceeded)
         }
-        
+        // Enforce independently of input activity; a passive video must not bypass a block.
+        checkBrowserDomainQuotas()
+
         // 3. Pre-Curfew Warning Check
         checkPreCurfewWarnings()
     }
     
+    private func checkBrowserDomainQuotas() {
+        WebsiteAccessManager.shared.tick(app: activeAppName)
+        currentDistractionDomain = WebsiteAccessManager.shared.currentDomain
+    }
+
     private func checkPreCurfewWarnings() {
-        let calendar = Calendar.current
         let now = Date()
-        guard !calendar.isDateInWeekend(now) else { return }
         
+        // Only run pre-curfew warnings on weeknights (Sun-Thu evenings)
+        guard Config.isWeeknightEvening(for: now) else { return }
+        
+        // Suppress warnings when away from home/curfew network
+        guard WiFiTracker.shared.shouldEnforceCurfewNetwork() else { return }
+        
+        let calendar = Calendar.current
         let hour = calendar.component(.hour, from: now)
         let minute = calendar.component(.minute, from: now)
         
-        // Target is 10:00 PM (hour 22, minute 0)
-        let curfewHour = Config.weeknightBedtimeStartHour
-        if hour == (curfewHour - 1) {
-            let minutesLeft = 60 - minute
+        let minutesLeft = Config.weeknightBedtimeStartMinutes - (hour * 60 + minute)
+        if hour >= 6 && hour < 20 { issuedWarningsForTonight.removeAll() }
+        if minutesLeft > 0 {
             for warningMinute in Config.preLockWarningMinutes {
                 if minutesLeft == warningMinute && !issuedWarningsForTonight.contains(warningMinute) {
                     issuedWarningsForTonight.insert(warningMinute)
                     print("[AppTracker] ⚠️ Curfew Warning: \(minutesLeft) minutes until bedtime curfew!")
                     onPreLockWarning?(minutesLeft)
                 }
-            }
-        } else if hour < (curfewHour - 1) || hour >= Config.weeknightBedtimeEndHour {
-            // Reset issued warnings for the next cycle
-            if !issuedWarningsForTonight.isEmpty && hour >= 6 && hour < 20 {
-                issuedWarningsForTonight.removeAll()
             }
         }
     }
@@ -132,6 +144,10 @@ public final class AppTracker {
         
         self.activeAppName = name
         self.activeAppBundleId = bundleId
+        
+        if !BrowserMonitor.shared.isBrowserApp(name) && name != "Curfew" {
+            self.lastProductiveAppName = name
+        }
         
         self.onAppChanged?(name)
     }

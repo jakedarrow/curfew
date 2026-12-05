@@ -21,7 +21,8 @@ mkdir -p "$RESOURCES_DIR"
 touch "$BUILD_DIR/.metadata_never_index"
 
 # 1. Copy Release Binary
-cp "$DIR/.build/release/Curfew" "$MACOS_DIR/Curfew"
+BIN_DIR="$(swift build -c release --show-bin-path)"
+cp "$BIN_DIR/Curfew" "$MACOS_DIR/Curfew"
 chmod +x "$MACOS_DIR/Curfew"
 
 # 2. Generate Info.plist
@@ -52,6 +53,12 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
     <true/>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Curfew needs location access to detect your home Wi-Fi network for bedtime scheduling.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Curfew reads the active browser tab to count website time and pause YouTube, Instagram and Marketplace when your browsing limit is reached.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>Curfew needs location access to detect your home Wi-Fi network for bedtime scheduling.</string>
 </dict>
 </plist>
 EOF
@@ -141,7 +148,8 @@ if [ -d "/Applications" ]; then
     # Unregister staging copy from LaunchServices and remove build directory so Raycast/Spotlight never shows duplicate apps
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP_DIR" 2>/dev/null || true
     rm -rf "$BUILD_DIR"
-    echo "✅ Successfully deployed to /Applications/Curfew.app"
+    /Applications/Curfew.app/Contents/MacOS/Curfew --install-startup
+    echo "✅ Successfully deployed to /Applications/Curfew.app (automatic login service installed)"
 fi
 
 echo "✅ App ready at /Applications/Curfew.app"
