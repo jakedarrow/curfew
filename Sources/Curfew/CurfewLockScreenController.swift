@@ -394,6 +394,23 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
     private override init() {
         super.init()
         observeScreenChanges()
+        observeHealthRefresh()
+    }
+
+    // MARK: - Live Sleep Data Observer
+    /// Redraws the overview when Neon data arrives, e.g. a lock that engaged right after launch.
+    /// Other cards hold form input, so they pick up new data on their next render instead.
+    private func observeHealthRefresh() {
+        NotificationCenter.default.addObserver(
+            forName: HealthContextBridge.didRefreshNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self, case .overview = self.currentCardState else { return }
+                self.renderCurrentCardState()
+            }
+        }
     }
     
     // MARK: - Multi-Display Configuration Observer

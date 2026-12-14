@@ -47,6 +47,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppTracker.shared.start()
         LocalBridgeServer.shared.start()
         WiFiTracker.shared.refresh()
+        HealthContextBridge.shared.start()
         
         // App Change & Screen-Time Ticks
         AppTracker.shared.onAppChanged = { [weak self] _ in

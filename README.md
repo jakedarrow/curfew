@@ -19,7 +19,7 @@ Curfew eliminates late-night doomscrolling and midnight rabbit holes by locking 
 * **Smart AI Task Arbitrator:** Need to request a late-night extension? Curfew queries a local LLM via [Ollama](https://ollama.ai) (`llama3.1:8b`) with Chain-of-Thought reasoning to evaluate deliverable clarity, urgency, and bedtime procrastination.
 * **Persistent Multi-Turn Session Memory:** Retains tonight's requests, counter-offers, and concessions in `~/.config/curfew/session_ledger.json` like a continuous conversation. The agent remembers all previous interactions throughout the night and prevents badgering naturally without artificial state machines.
 * **Static GPU Prefix Caching:** Uses a 100% static system prompt allowing Ollama to reuse GPU KV attention caches across requests, dropping prompt evaluation times to <80ms.
-* **Calendar & Biological Sleep Awareness:** Queries tomorrow morning's schedule via native EventKit (checking wake-up constraints before 1:00 PM) and validates HealthKit sync freshness (36h gate) so stale metrics never distort sleep debt.
+* **Calendar & Biological Sleep Awareness:** Queries tomorrow morning's schedule via native EventKit (checking wake-up constraints before 1:00 PM) and reads live sleep from the PersonalTrainer Neon database and validates its freshness (36h gate) so stale metrics never distort sleep debt.
 * **Two-Round Scope Negotiation:** If your request is potentially valid, the arbitrator negotiates a tightly scoped, minimal sub-task and grants a bounded time window (e.g. 10–20 minutes).
 * **Seamless Apple Reminders Deferral:** When a request is declined, click **Save Reminder (6 PM)** to immediately schedule a high-priority task in Apple Reminders for tomorrow at 6:00 PM—clearing your head so you can sleep.
 * **Floating Scope HUD:** During an approved extension window, a non-intrusive floating pill hovers over full-screen apps displaying your countdown timer alongside the agreed task deliverable (`[14:22] • Task Scope`), accompanied by gentle ambient audio chimes.
@@ -95,8 +95,30 @@ Curfew works out-of-the-box with sensible defaults. To customize your schedule, 
     "twitter.com",
     "x.com"
   ],
-  "hotCornerBypassEnabled": true
+  "hotCornerBypassEnabled": true,
+  "healthAthleteId": "jake"
 }
+```
+
+#### Sleep data
+
+Curfew reads nightly sleep live from the PersonalTrainer Neon database
+(`daily_metrics`, filtered by `healthAthleteId`). It sends SQL to Neon's HTTPS
+endpoint, so it needs no Postgres driver. It refreshes in the background at launch,
+every 10 minutes, and before each AI decision. The lock screen never waits on the
+network.
+
+* `healthAthleteId`: required for Neon. Without it, Curfew uses only the local file.
+* `healthDatabaseUrl`: an optional connection string. If it is not set, Curfew reads
+  `DATABASE_URL` from `healthEnvFilePath` (default `~/Developer/PersonalTrainer/.env`),
+  so the secret stays in one file.
+* `healthDbPath`: the offline fallback, a SQLite export with a `nightly_sleep`
+  table, used only when Neon has not answered since launch.
+
+Checks (add `CURFEW_LIVE_NEON=1` to also query Neon):
+
+```bash
+swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/HealthContextBridge.swift Tests/HealthContextChecks.swift -o /tmp/curfew-health-checks && /tmp/curfew-health-checks
 ```
 
 ---
