@@ -91,6 +91,7 @@ public final class OllamaBridge: @unchecked Sendable {
         round: Int = 1,
         activeAppName: String? = nil
     ) async throws -> OllamaDecisionResponse {
+        await HealthContextBridge.shared.refreshIfStale()
         let sleepMetrics = HealthContextBridge.shared.fetchSleepMetrics()
         let tomorrowSchedule = CalendarBridge.shared.fetchTomorrowMorningSchedule()
         

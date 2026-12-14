@@ -15,6 +15,9 @@ public struct Config: Sendable {
         var girlfriendContact: String?
         var chimeIntervalSeconds: Double?
         var healthDbPath: String?
+        var healthDatabaseUrl: String?
+        var healthEnvFilePath: String?
+        var healthAthleteId: String?
         var curfewWifiSSIDs: [String]?
         var workWifiSSIDs: [String]?
         var homeWifiSSIDs: [String]?
@@ -83,10 +86,21 @@ public struct Config: Sendable {
     // MARK: - Ambient Chime
     public static let chimeIntervalSeconds: TimeInterval = loadedUserConfig?.chimeIntervalSeconds ?? 60.0
     
-    // MARK: - HealthKit DB Path
+    // MARK: - HealthKit Sleep Data
+    /// Live source: the PersonalTrainer Neon database, read over Neon's HTTPS SQL endpoint.
+    /// The connection string comes from `healthDatabaseUrl`, else `DATABASE_URL` in `healthEnvFilePath`.
+    public static let healthDatabaseUrl: String? = loadedUserConfig?.healthDatabaseUrl
+    public static let healthEnvFilePath: String = loadedUserConfig?.healthEnvFilePath ?? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return "\(home)/Developer/PersonalTrainer/.env"
+    }()
+    /// `daily_metrics.athlete_id` whose sleep is read. Neon is skipped when unset.
+    public static let healthAthleteId: String? = loadedUserConfig?.healthAthleteId
+
+    /// Offline fallback: a local SQLite export with a `nightly_sleep` table.
     public static let healthDbPath: String = loadedUserConfig?.healthDbPath ?? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return "\(home)/Documents/Developer/PersonalTrainer/data/healthkit_history.db"
+        return "\(home)/Developer/PersonalTrainer/data/healthkit_history.db"
     }()
     
     // MARK: - Key Wi-Fi Networks
