@@ -809,7 +809,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         pillContainer.layer?.borderWidth = 1.0
         
         let pillText = sleep.isStale
-            ? "HealthKit Inactive (\(sleep.daysSinceLastSync)d ago)  •  Baseline Recovery: \(Config.targetSleepHours)h"
+            ? "\(sleep.staleSummary)  •  Baseline Recovery: \(Config.targetSleepHours)h"
             : "Last Night: \(sleep.lastNightHours)h  •  7-Day Debt: \(sleep.cumulativeSleepDebtHours)h"
         let sleepPill = NSTextField(labelWithString: pillText)
         sleepPill.frame = NSRect(x: 10, y: 6, width: pillContainer.frame.width - 20, height: 20)
@@ -945,7 +945,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         let minsPast = Config.minutesPastCurfew()
         
         let footText = sleep.isStale
-            ? "HealthKit Inactive (\(sleep.daysSinceLastSync)d ago)  •  Baseline: \(Config.targetSleepHours)h  •  Curfew: +\(minsPast)m"
+            ? "\(sleep.staleSummary)  •  Baseline: \(Config.targetSleepHours)h  •  Curfew: +\(minsPast)m"
             : "Sleep Debt: \(sleep.cumulativeSleepDebtHours)h  •  Last Night: \(sleep.lastNightHours)h  •  Curfew: +\(minsPast)m"
         let foot = NSTextField(labelWithString: footText)
         foot.frame = NSRect(x: 40, y: height - 396, width: fieldWidth, height: 20)
@@ -1211,7 +1211,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         let minsPast = Config.minutesPastCurfew()
         
         let sleepLabelText = sleep.isStale
-            ? "Context: HealthKit Sync Inactive (\(sleep.daysSinceLastSync)d ago)  •  Curfew +\(minsPast)m"
+            ? "Context: \(sleep.staleSummary)  •  Curfew +\(minsPast)m"
             : "Context: Sleep Debt \(sleep.cumulativeSleepDebtHours)h  •  Curfew +\(minsPast)m"
         let sleepMetrics = NSTextField(labelWithString: sleepLabelText)
         sleepMetrics.frame = NSRect(x: 16, y: 172, width: width - 112, height: 18)

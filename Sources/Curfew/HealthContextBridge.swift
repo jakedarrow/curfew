@@ -15,6 +15,11 @@ public struct SleepMetrics: Sendable {
     public let remSleepHours: Double
     public let promptDescription: String
 
+    /// Short lock-screen wording for when last night's sleep is missing.
+    public var staleSummary: String {
+        lastSyncDateString == "None" ? "No sleep data" : "Last night not synced (latest: \(lastSyncDateString))"
+    }
+
     public static var fallback: SleepMetrics {
         SleepMetrics(
             lastNightHours: 7.5,
@@ -303,33 +308,43 @@ public final class HealthContextBridge: @unchecked Sendable {
     }
 
     /// Turns nights (newest first) into metrics. Pure, so it can be checked without a database.
-    public static func metrics(from records: [SleepNight], source: String,
-                               now: Date = Date(), calendar: Calendar = .current) -> SleepMetrics {
+    /// `dayStartHour` is when "last night" moves on to the night ending today. Before it, the user
+    /// is still up late, so the last finished night is the one that ended yesterday.
+    public static func metrics(from allRecords: [SleepNight], source: String,
+                               now: Date = Date(), calendar: Calendar = .current,
+                               dayStartHour: Int = Config.weeknightBedtimeEndHour) -> SleepMetrics {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.timeZone = calendar.timeZone
         func date(_ night: SleepNight) -> Date? { formatter.date(from: night.dateStr) }
 
+        let startOfToday = calendar.startOfDay(for: now)
+        let lastNight = calendar.component(.hour, from: now) < dayStartHour
+            ? calendar.date(byAdding: .day, value: -1, to: startOfToday)!
+            : startOfToday
+
+        // Sleep ending after 6 PM is stored under the next day, so a later date is an evening nap
+        // or tonight's unfinished sleep, not last night.
+        let records = allRecords.filter { night in date(night).map { $0 <= lastNight } ?? false }
         guard let latest = records.first, let latestDate = date(latest) else {
             return .fallback
         }
 
         // Compute difference between today and the latest recorded sleep date
-        let startOfToday = calendar.startOfDay(for: now)
         let startOfLatest = calendar.startOfDay(for: latestDate)
         let components = calendar.dateComponents([.day], from: startOfLatest, to: startOfToday)
         let daysAgo = components.day ?? 0
 
-        // Freshness Gate: If latest record is older than 1 day (or > 36 hours), data is stale
-        let isStale = daysAgo > 1
+        // Freshness Gate: only the night that just ended may be called last night
+        let isStale = startOfLatest < lastNight
 
         if isStale {
             // Do not invent active sleep debt from stale data. State the exact facts.
             let historicalAvg = records.prefix(7).reduce(0.0) { $0 + $1.hours } / Double(min(records.count, 7))
             let promptText = """
-            - Sleep Tracking Status: Inactive / Not Synced Recently (Last sync was \(latest.dateStr), \(daysAgo) days ago; \(source)).
-            - Historical 7-day baseline from that period: \(String(format: "%.1f", historicalAvg))h/night.
-            - Note: Do NOT assume month-old data represents last night. Rely on standard 8.0h baseline recovery need, current time past curfew, session history tonight, and tomorrow's calendar.
+            - Sleep Tracking Status: Last night's sleep has NOT synced. The newest night on record ended \(latest.dateStr) (\(source)).
+            - Average of the most recent recorded nights up to then: \(String(format: "%.1f", historicalAvg))h/night.
+            - Note: Last night's sleep is unknown. Do NOT treat older nights as last night. Rely on standard 8.0h baseline recovery need, current time past curfew, session history tonight, and tomorrow's calendar.
             """
 
             return SleepMetrics(

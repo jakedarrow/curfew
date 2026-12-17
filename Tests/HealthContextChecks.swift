@@ -44,6 +44,33 @@ struct HealthContextChecks {
         let old = HealthContextBridge.metrics(from: Array(week.dropFirst(3)), source: "test", now: now, calendar: cal)
         check(old.isStale && old.daysSinceLastSync == 3 && old.cumulativeSleepDebtHours == 0, "Three days old is stale")
 
+        // Dec 15, 2026: the newest synced night ended Dec 14, and 8.2h was shown as last night.
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+        }
+        func night(_ date: String, _ hours: Double) -> SleepNight {
+            SleepNight(dateStr: date, hours: hours, deep: 1, rem: 2, efficiency: 100)
+        }
+        func evaluate(_ nights: [SleepNight], _ now: Date) -> SleepMetrics {
+            HealthContextBridge.metrics(from: nights, source: "test", now: now, calendar: cal, dayStartHour: 5)
+        }
+        let gap = [night("2026-12-14", 8.23), night("2026-12-13", 7.48)]
+        let missed = evaluate(gap, at(15, 21, 31))
+        check(missed.isStale && missed.cumulativeSleepDebtHours == 0, "Yesterday's entry is not last night in the evening")
+        check(missed.staleSummary == "Last night not synced (latest: 2026-12-14)", "Lock screen says it is missing")
+        check(missed.promptDescription.contains("has NOT synced") && !missed.promptDescription.contains("8.2"), "Prompt does not offer the old night")
+        check(!evaluate(gap, at(15, 1)).isStale, "At 1 AM the last finished night ended yesterday")
+        check(!evaluate(gap, at(15, 4, 59)).isStale && evaluate(gap, at(15, 5)).isStale, "The day turns over at 5 AM")
+        check(evaluate(gap, at(16, 1)).isStale, "A missing night is still missing after midnight")
+
+        let synced = [night("2026-12-15", 6.88)] + gap
+        check(evaluate(synced, at(15, 21, 31)).lastNightHours == 6.9, "Synced night is used")
+        let nap = [night("2026-12-16", 0.5)] + synced
+        check(evaluate(nap, at(15, 21, 31)).lastNightHours == 6.9, "An evening nap is not last night")
+        check(evaluate(nap, at(16, 1)).lastNightHours == 6.9, "Nor after midnight")
+        check(evaluate([night("2026-12-16", 0.5)] + gap, at(15, 21, 31)).isStale, "A nap does not hide a missing night")
+        check(SleepMetrics.fallback.staleSummary == "No sleep data", "No data wording")
+
         if ProcessInfo.processInfo.environment["CURFEW_LIVE_NEON"] == "1" {
             await HealthContextBridge.shared.refreshIfStale(maxAge: 0, waitLimit: 15)
             let live = HealthContextBridge.shared.fetchSleepMetrics()
