@@ -80,8 +80,7 @@ public final class EmergencySMSBridge: @unchecked Sendable {
     }
 
     /// Triggers an accountability iMessage / SMS to the configured emergency contact via Messages.app.
-    public func sendEmergencyAlert(reason: String, conversation: CurfewConversation?, completion: (@Sendable (Bool) -> Void)? = nil) {
-        let recipient = Config.girlfriendContact
+    public func sendEmergencyAlert(reason: String, conversation: CurfewConversation?, to recipient: String = Config.girlfriendContact, completion: (@Sendable (Bool) -> Void)? = nil) {
         let messageText = Self.currentMessage(reason: reason, conversation: conversation)
         let escapedMessage = Self.escapeForAppleScript(messageText)
         let escapedRecipient = Self.escapeForAppleScript(recipient)
@@ -116,15 +115,18 @@ public final class EmergencySMSBridge: @unchecked Sendable {
         
         DispatchQueue.global(qos: .userInitiated).async {
             var error: NSDictionary?
+            var accepted = false
             if let script = NSAppleScript(source: scriptSource) {
                 let result = script.executeAndReturnError(&error)
                 if let err = error {
                     print("[EmergencySMSBridge] Error sending SMS: \(err)")
                 } else {
-                    print("[EmergencySMSBridge] Dispatched to \(recipient): \(result.stringValue ?? "sent")")
+                    // The script swallows each failed attempt, so only its return value shows whether Messages took the text.
+                    accepted = result.booleanValue
+                    print("[EmergencySMSBridge] \(accepted ? "Messages accepted the text" : "Every send attempt failed")")
                 }
             }
-            completion?(error == nil)
+            completion?(accepted)
         }
     }
 }

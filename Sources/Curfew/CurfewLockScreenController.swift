@@ -257,7 +257,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         case negotiationConcession(previousResult: ArbitrationResult, originalTask: String, originalConsequence: String, requestedMinutes: Int)
         case smartNoResult(ArbitrationResult)
         case emergencyOverride
-        case emergencyTestMessage(String)
+        case emergencyTestMessage(String, status: String)
     }
     
     private var currentCardState: CardState = .overview
@@ -770,8 +770,8 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
             renderSmartNoView(in: card, width: cardWidth, height: cardHeight, result: result)
         case .emergencyOverride:
             renderEmergencyView(in: card, width: cardWidth, height: cardHeight)
-        case .emergencyTestMessage(let message):
-            renderEmergencyTestMessageView(in: card, width: cardWidth, height: cardHeight, message: message)
+        case .emergencyTestMessage(let message, let status):
+            renderEmergencyTestMessageView(in: card, width: cardWidth, height: cardHeight, message: message, status: status)
         }
     }
     
@@ -1502,7 +1502,10 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         titleLabel.alignment = .center
         card.addSubview(titleLabel)
         
-        let subLabel = NSTextField(wrappingLabelWithString: "\(isTestMode || isPreviewMode ? "Test: nothing is sent. Normally texts" : "Dispatches SMS to") \(Config.girlfriendContact) \(conversation == nil ? "with your reason.\nEnter brief description:" : "with your request below.\nAdd anything else (optional):")")
+        let isTest = isTestMode || isPreviewMode
+        let alertTarget = !isTest ? "Dispatches SMS to \(Config.girlfriendContact)"
+            : Config.testContact.map { "Test: texts only \($0)" } ?? "Test: shows the text without sending it,"
+        let subLabel = NSTextField(wrappingLabelWithString: "\(alertTarget) \(conversation == nil ? "with your reason.\nEnter brief description:" : "with your request below.\nAdd anything else (optional):")")
         subLabel.frame = NSRect(x: 30, y: height - 146, width: width - 60, height: 44)
         subLabel.font = NSFont.systemFont(ofSize: 13)
         subLabel.textColor = NSColor(calibratedWhite: 0.8, alpha: 1.0)
@@ -1527,7 +1530,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         }
         
         let btnWidth = (width - 96) / 2
-        let sendTitle = isTestMode || isPreviewMode ? "Show Test Message" : "Send Alert & Unlock"
+        let sendTitle = !isTest ? "Send Alert & Unlock" : Config.testContact == nil ? "Show Test Message" : "Send Test Text"
         let sendBtn = KeyboardNavigableButton(title: sendTitle, target: self, action: #selector(handleSubmitEmergencyClicked))
         sendBtn.frame = NSRect(x: 40, y: 34, width: btnWidth, height: 48)
         Self.styleEmergencyButton(sendBtn, title: sendTitle)
@@ -1551,10 +1554,10 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         }
     }
     
-    // MARK: 8. Test Mode Message View (nothing is sent)
-    private func renderEmergencyTestMessageView(in card: NSView, width: CGFloat, height: CGFloat, message: String) {
-        let badge = NSTextField(labelWithString: "TEST: NOTHING WAS SENT")
-        badge.frame = NSRect(x: (width - 260) / 2, y: height - 44, width: 260, height: 18)
+    // MARK: 8. Test Mode Message View
+    private func renderEmergencyTestMessageView(in card: NSView, width: CGFloat, height: CGFloat, message: String, status: String) {
+        let badge = NSTextField(labelWithString: status)
+        badge.frame = NSRect(x: 20, y: height - 44, width: width - 40, height: 18)
         badge.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy)
         badge.textColor = NSColor.systemOrange
         badge.alignment = .center
@@ -1743,9 +1746,20 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
     
     @objc private func handleSubmitEmergencyClicked() {
         let reason = emergencyReasonField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        // Tests must never text a real person. They also don't unlock, so a test can't quietly bypass a real curfew.
+        // Tests must never text the real contact. They also don't unlock, so a test can't quietly bypass a real curfew.
         if isTestMode || isPreviewMode {
-            switchCardState(.emergencyTestMessage(EmergencySMSBridge.currentMessage(reason: reason, conversation: conversation)))
+            let message = EmergencySMSBridge.currentMessage(reason: reason, conversation: conversation)
+            guard let testContact = Config.testContact, testContact != Config.girlfriendContact else {
+                switchCardState(.emergencyTestMessage(message, status: "TEST: NOTHING WAS SENT"))
+                return
+            }
+            switchCardState(.emergencyTestMessage(message, status: "TEST: SENDING…"))
+            EmergencySMSBridge.shared.sendEmergencyAlert(reason: reason, conversation: conversation, to: testContact) { accepted in
+                Task { @MainActor [weak self] in
+                    guard let self, case .emergencyTestMessage = self.currentCardState else { return }
+                    self.switchCardState(.emergencyTestMessage(message, status: accepted ? "TEST: SENT TO YOUR TEST NUMBER" : "TEST: TEXT FAILED TO SEND"))
+                }
+            }
             return
         }
         unlockAllScreens()

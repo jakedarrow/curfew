@@ -13,6 +13,7 @@ public struct Config: Sendable {
         var weekendAllowedApps: [String]?
         var weekendAlwaysBlockedDomains: [String]?
         var girlfriendContact: String?
+        var testContact: String?
         var chimeIntervalSeconds: Double?
         var healthDbPath: String?
         var healthDatabaseUrl: String?
@@ -82,6 +83,9 @@ public struct Config: Sendable {
     
     // MARK: - Social Stake / Emergency Contact
     public static let girlfriendContact: String = loadedUserConfig?.girlfriendContact ?? "+10000000000"
+    
+    /// Receives override texts from test mode and preview. Without it, tests only show the message.
+    public static let testContact: String? = loadedUserConfig?.testContact.flatMap { $0.isEmpty ? nil : $0 }
     
     // MARK: - Ambient Chime
     public static let chimeIntervalSeconds: TimeInterval = loadedUserConfig?.chimeIntervalSeconds ?? 60.0
