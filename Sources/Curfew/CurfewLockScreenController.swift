@@ -257,9 +257,12 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         case negotiationConcession(previousResult: ArbitrationResult, originalTask: String, originalConsequence: String, requestedMinutes: Int)
         case smartNoResult(ArbitrationResult)
         case emergencyOverride
+        case emergencyTestMessage(String)
     }
     
     private var currentCardState: CardState = .overview
+    /// The latest request made during this lock; the emergency override sends it as the reason.
+    private var conversation: CurfewConversation?
     private weak var primaryCardView: NSView?
     
     // Form Inputs & Buttons (Weak references to currently active card views)
@@ -284,7 +287,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
     
     // Callbacks
     public var onRequestApproved: ((_ result: ArbitrationResult) -> Void)?
-    public var onEmergencyApproved: ((_ reason: String) -> Void)?
+    public var onEmergencyApproved: ((_ reason: String, _ conversation: CurfewConversation?) -> Void)?
     public var onExitTestModeRequested: (() -> Void)?
     
     // MARK: - Glassmorphic Aesthetic Styling Helpers
@@ -435,6 +438,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         
         isPreviewMode = true
         self.currentCardState = .overview
+        self.conversation = nil
         
         let cardWidth: CGFloat = 580
         let cardHeight: CGFloat = 510
@@ -493,6 +497,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         self.isTestMode = isTestMode
         self.testModeSecondsRemaining = autoDismissSeconds
         self.currentCardState = .overview
+        self.conversation = nil
         
         dismissAllWindows()
         buildLockWindows()
@@ -715,7 +720,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
                 unlockAllScreens()
                 onExitTestModeRequested?()
             }
-        case .requestTask, .smartNoResult, .emergencyOverride, .aiDecision:
+        case .requestTask, .smartNoResult, .emergencyOverride, .emergencyTestMessage, .aiDecision:
             switchCardState(.overview)
         case .negotiationConcession(let prev, let task, let cons, let mins):
             switchCardState(.aiDecision(result: prev, originalTask: task, originalConsequence: cons, requestedMinutes: mins))
@@ -765,6 +770,8 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
             renderSmartNoView(in: card, width: cardWidth, height: cardHeight, result: result)
         case .emergencyOverride:
             renderEmergencyView(in: card, width: cardWidth, height: cardHeight)
+        case .emergencyTestMessage(let message):
+            renderEmergencyTestMessageView(in: card, width: cardWidth, height: cardHeight, message: message)
         }
     }
     
@@ -1109,6 +1116,13 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
                 appealReason: appealReason,
                 round: round
             )
+            if result.isCounterOffer {
+                self.conversation?.decision = .offered(minutes: result.grantedMinutes)
+            } else if result.isApproved {
+                self.conversation?.decision = .approved(minutes: result.grantedMinutes)
+            } else {
+                self.conversation?.decision = .declined
+            }
             self.switchCardState(.aiDecision(
                 result: result,
                 originalTask: task,
@@ -1488,7 +1502,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         titleLabel.alignment = .center
         card.addSubview(titleLabel)
         
-        let subLabel = NSTextField(wrappingLabelWithString: "Dispatches SMS to \(Config.girlfriendContact) with your reason.\nEnter brief description:")
+        let subLabel = NSTextField(wrappingLabelWithString: "\(isTestMode || isPreviewMode ? "Test: nothing is sent. Normally texts" : "Dispatches SMS to") \(Config.girlfriendContact) \(conversation == nil ? "with your reason.\nEnter brief description:" : "with your request below.\nAdd anything else (optional):")")
         subLabel.frame = NSRect(x: 30, y: height - 146, width: width - 60, height: 44)
         subLabel.font = NSFont.systemFont(ofSize: 13)
         subLabel.textColor = NSColor(calibratedWhite: 0.8, alpha: 1.0)
@@ -1498,16 +1512,25 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         let fieldWidth = width - 80
         let field = NSTextField(frame: NSRect(x: 40, y: height - 215, width: fieldWidth, height: 38))
         Self.styleInputField(field)
-        field.placeholderString = "Reason for emergency unlock"
+        field.placeholderString = conversation == nil ? "Reason for emergency unlock" : "What changed, or why it can't wait"
         field.font = NSFont.systemFont(ofSize: 13)
         field.delegate = self
         card.addSubview(field)
         self.emergencyReasonField = field
         
+        if let conversation {
+            let included = NSTextField(wrappingLabelWithString: "Included in the text:\n\(CurfewConversation.summary(of: conversation))")
+            included.frame = NSRect(x: 40, y: 94, width: fieldWidth, height: height - 215 - 94 - 12)
+            included.font = NSFont.systemFont(ofSize: 12)
+            included.textColor = NSColor(calibratedWhite: 0.7, alpha: 1.0)
+            card.addSubview(included)
+        }
+        
         let btnWidth = (width - 96) / 2
-        let sendBtn = KeyboardNavigableButton(title: "Send Alert & Unlock", target: self, action: #selector(handleSubmitEmergencyClicked))
+        let sendTitle = isTestMode || isPreviewMode ? "Show Test Message" : "Send Alert & Unlock"
+        let sendBtn = KeyboardNavigableButton(title: sendTitle, target: self, action: #selector(handleSubmitEmergencyClicked))
         sendBtn.frame = NSRect(x: 40, y: 34, width: btnWidth, height: 48)
-        Self.styleEmergencyButton(sendBtn, title: "Send Alert & Unlock")
+        Self.styleEmergencyButton(sendBtn, title: sendTitle)
         card.addSubview(sendBtn)
         self.submitEmergencyButton = sendBtn
         
@@ -1525,6 +1548,31 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         DispatchQueue.main.async { [weak field] in
             guard let f = field, let window = f.window else { return }
             window.makeFirstResponder(f)
+        }
+    }
+    
+    // MARK: 8. Test Mode Message View (nothing is sent)
+    private func renderEmergencyTestMessageView(in card: NSView, width: CGFloat, height: CGFloat, message: String) {
+        let badge = NSTextField(labelWithString: "TEST: NOTHING WAS SENT")
+        badge.frame = NSRect(x: (width - 260) / 2, y: height - 44, width: 260, height: 18)
+        badge.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy)
+        badge.textColor = NSColor.systemOrange
+        badge.alignment = .center
+        card.addSubview(badge)
+        
+        let messageLabel = NSTextField(wrappingLabelWithString: message)
+        messageLabel.frame = NSRect(x: 40, y: 100, width: width - 80, height: height - 164)
+        messageLabel.font = NSFont.systemFont(ofSize: 15)
+        messageLabel.textColor = NSColor.white
+        card.addSubview(messageLabel)
+        
+        let backBtn = KeyboardNavigableButton(title: "Back (Esc)", target: self, action: #selector(handleBackToOverviewClicked))
+        backBtn.frame = NSRect(x: (width - 240) / 2, y: 34, width: 240, height: 48)
+        Self.stylePrimaryButton(backBtn, title: "Back (Esc)")
+        card.addSubview(backBtn)
+        
+        DispatchQueue.main.async { [weak backBtn] in
+            backBtn?.window?.makeFirstResponder(backBtn)
         }
     }
     
@@ -1610,6 +1658,7 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         default: minutes = 10
         }
         
+        conversation = CurfewConversation(task: task, consequence: consequence, requestedMinutes: minutes)
         switchCardState(.evaluatingAI(
             task: task,
             consequence: consequence.isEmpty ? "Deferring deliverable to morning" : consequence,
@@ -1669,6 +1718,8 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
         let reqMins = isAppealMode ? minutes : (prev.grantedMinutes > 0 ? prev.grantedMinutes : minutes)
         let appealReason = isAppealMode ? text : nil
         let concession = isAppealMode ? nil : text
+        if isAppealMode { conversation?.appeal = text } else { conversation?.concession = text }
+        conversation?.decision = nil
         
         switchCardState(.evaluatingAI(
             task: task,
@@ -1691,9 +1742,14 @@ public final class CurfewLockScreenController: NSObject, NSTextFieldDelegate {
     }
     
     @objc private func handleSubmitEmergencyClicked() {
-        let reason = emergencyReasonField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Emergency"
+        let reason = emergencyReasonField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // Tests must never text a real person. They also don't unlock, so a test can't quietly bypass a real curfew.
+        if isTestMode || isPreviewMode {
+            switchCardState(.emergencyTestMessage(EmergencySMSBridge.currentMessage(reason: reason, conversation: conversation)))
+            return
+        }
         unlockAllScreens()
-        onEmergencyApproved?(reason)
+        onEmergencyApproved?(reason, conversation)
     }
     
     // MARK: - Safe Mac Sleep Action

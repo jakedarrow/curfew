@@ -123,8 +123,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateMenuState()
         }
         
-        CurfewLockScreenController.shared.onEmergencyApproved = { [weak self] reason in
-            EmergencySMSBridge.shared.sendEmergencyAlert(reason: reason)
+        CurfewLockScreenController.shared.onEmergencyApproved = { [weak self] typedReason, conversation in
+            EmergencySMSBridge.shared.sendEmergencyAlert(reason: typedReason, conversation: conversation)
+            let reason = typedReason.isEmpty ? (conversation?.task ?? "No reason given") : typedReason
             CurfewLockScreenController.shared.unlockAllScreens()
             
             FloatingHUDController.shared.showEmergency(reason: reason)

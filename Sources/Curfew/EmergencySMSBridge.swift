@@ -1,18 +1,90 @@
 import Foundation
 
+/// What Jake told Curfew on the lock screen before hitting the override.
+public struct CurfewConversation: Sendable {
+    public enum Decision: Sendable {
+        case approved(minutes: Int)
+        case offered(minutes: Int)
+        case declined
+    }
+
+    public let task: String
+    public let consequence: String
+    public let requestedMinutes: Int
+    public var appeal: String?
+    public var concession: String?
+    public var decision: Decision?
+
+    public init(task: String, consequence: String, requestedMinutes: Int) {
+        self.task = task
+        self.consequence = consequence
+        self.requestedMinutes = requestedMinutes
+    }
+
+    /// What he asked for and how the limiter answered, as one sentence.
+    public var request: String {
+        let ask = "He wanted \(requestedMinutes) more minutes for \"\(Self.clean(task))\""
+        switch decision {
+        case .approved(let minutes): return "\(ask) and I gave him \(minutes)."
+        case .offered(let minutes): return "\(ask) and I offered \(minutes)."
+        case .declined: return "\(ask) and I said no."
+        case nil: return "\(ask)."
+        }
+    }
+
+    /// Joins his answers into one quote, skipping blanks. Returns nil if he gave none.
+    static func quote(_ answers: [String?]) -> String? {
+        let sentences = answers.compactMap { $0 }.map(clean).filter { !$0.isEmpty }.map { text in
+            let sentence = text.prefix(1).uppercased() + text.dropFirst()
+            return ".!?".contains(sentence.last!) ? sentence : sentence + "."
+        }
+        return sentences.isEmpty ? nil : "He told me: \"\(sentences.joined(separator: " "))\""
+    }
+
+    /// The part of the text that comes from the conversation; `typed` is anything added on the override card.
+    public static func summary(of conversation: CurfewConversation?, typed: String = "") -> String {
+        [
+            conversation?.request,
+            quote([typed, conversation?.consequence, conversation?.appeal, conversation?.concession]),
+        ].compactMap { $0 }.joined(separator: " ")
+    }
+
+    static func clean(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
 public final class EmergencySMSBridge: @unchecked Sendable {
     public static let shared = EmergencySMSBridge()
     
     private init() {}
     
-    /// Triggers an accountability iMessage / SMS to the configured emergency contact via Messages.app.
-    public func sendEmergencyAlert(reason: String, completion: (@Sendable (Bool) -> Void)? = nil) {
-        let recipient = Config.girlfriendContact
+    /// Builds the text for the contact. The curfew conversation supplies the reason, plus anything typed on the override card.
+    /// It never says whether this is a real emergency, because the app can't know.
+    public static func buildMessage(reason: String, conversation: CurfewConversation?, timeStr: String) -> String {
+        let details = CurfewConversation.summary(of: conversation, typed: reason)
+        return "Hi, this is Jake's screen time limiter. He asked me to text you whenever he overrides his Mac's curfew. He just did, at \(timeStr). "
+            + (details.isEmpty ? "He didn't say why." : details)
+    }
+
+    /// The message as it would be sent right now.
+    public static func currentMessage(reason: String, conversation: CurfewConversation?) -> String {
         let timeStr = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
-        
-        let messageText = "[Emergency Alert] Curfew Override triggered at \(timeStr). Reason: \"\(reason)\"."
-        let escapedMessage = messageText.replacingOccurrences(of: "\"", with: "\\\"")
-        let escapedRecipient = recipient.replacingOccurrences(of: "\"", with: "\\\"")
+        return buildMessage(reason: reason, conversation: conversation, timeStr: timeStr)
+    }
+
+    public static func escapeForAppleScript(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    /// Triggers an accountability iMessage / SMS to the configured emergency contact via Messages.app.
+    public func sendEmergencyAlert(reason: String, conversation: CurfewConversation?, completion: (@Sendable (Bool) -> Void)? = nil) {
+        let recipient = Config.girlfriendContact
+        let messageText = Self.currentMessage(reason: reason, conversation: conversation)
+        let escapedMessage = Self.escapeForAppleScript(messageText)
+        let escapedRecipient = Self.escapeForAppleScript(recipient)
         
         let scriptSource = """
         tell application "Messages"
