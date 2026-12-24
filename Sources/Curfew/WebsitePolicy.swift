@@ -5,14 +5,14 @@ public struct WebsitePolicy: Codable, Sendable {
     public static let dailySeconds = 20 * 60
     /// Browsing balance cap. The balance refills while you're away instead of running on a fixed clock.
     public static let sessionSeconds = 5 * 60
-    /// Seconds away per second of balance refilled: 15 minutes away refills the full 5 minutes.
-    public static let refillRatio = 3
+    /// Seconds away per second of balance refilled: 30 minutes away refills the full 5 minutes.
+    public static let refillRatio = 6
     /// Each new visit costs at least this much balance, so frequent quick check-ins aren't free.
     public static let minimumChargeSeconds = 60
     /// Returning within this gap continues the same visit (no new charge, no refill in between).
     public static let visitGapSeconds: TimeInterval = 30
     /// Cooldown after a task exception expires or the daily allowance runs out.
-    public static let cooldownSeconds: TimeInterval = 15 * 60
+    public static let cooldownSeconds: TimeInterval = 30 * 60
     public static let maxExceptionSeconds = 5 * 60
     public static let maxExceptionsPerDay = 2
     public static let maxAttemptsPerDay = 3

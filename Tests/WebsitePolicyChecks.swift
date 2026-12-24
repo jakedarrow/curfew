@@ -35,14 +35,14 @@ struct WebsitePolicyChecks {
         check(p.remainingSeconds(for: fb, now: start) == 1, "Switching sites shares balance")
         p.consume(domain: fb, seconds: 1, now: start, curfew: false)
         check(p.blockReason(for: yt, now: start, curfew: false) != nil, "Empty balance blocks")
-        // Empty: 30 s visit gap, then 3 s away per second of balance; a new visit needs 1 minute.
-        p.refresh(now: at(209), calendar: cal)
-        check(p.blockReason(for: ig, now: at(209), curfew: false) != nil, "Block shared until a minute refills")
-        check(p.blockReason(for: ig, now: at(209), curfew: false)?.contains("1 minute") == true, "Wait message")
-        p.refresh(now: at(210), calendar: cal)
-        check(p.balanceSeconds == 60 && p.blockReason(for: ig, now: at(210), curfew: false) == nil, "One refilled minute reopens")
-        p.refresh(now: at(930), calendar: cal)
-        check(p.balanceSeconds == 300, "15 minutes away refills the full balance")
+        // Empty: 30 s visit gap, then 6 s away per second of balance; a new visit needs 1 minute (360s + 30s = 390s).
+        p.refresh(now: at(389), calendar: cal)
+        check(p.blockReason(for: ig, now: at(389), curfew: false) != nil, "Block shared until a minute refills")
+        check(p.blockReason(for: ig, now: at(389), curfew: false)?.contains("1 minute") == true, "Wait message")
+        p.refresh(now: at(390), calendar: cal)
+        check(p.balanceSeconds == 60 && p.blockReason(for: ig, now: at(390), curfew: false) == nil, "One refilled minute reopens")
+        p.refresh(now: at(1830), calendar: cal)
+        check(p.balanceSeconds == 300, "30 minutes away refills the full balance")
         check(p.spentSeconds == 300, "Refill doesn't reset daily use")
 
         // The reported problem: 4:55 used, then an hour away, used to leave only 5 seconds.
@@ -72,21 +72,22 @@ struct WebsitePolicyChecks {
         browse(&p, ig, from: 0, seconds: 5)
         browse(&p, ig, from: 100, seconds: 5)
         browse(&p, ig, from: 200, seconds: 5)
-        check(p.balanceSeconds == 300 - 3 * 60 + 2 * 22, "Repeated quick check-ins each cost a minute (minus refill between)")
+        // Gap between visits: 100 - (4 + 30) = 66s -> 66 / 6 = 11s refilled per gap.
+        check(p.balanceSeconds == 300 - 3 * 60 + 2 * 11, "Repeated quick check-ins each cost a minute (minus refill between)")
         p.sessionSpentSeconds = 250
         p.refilledThrough = at(400)
         p.refresh(now: at(400), calendar: cal)
         check(p.blockReason(for: ig, now: at(400), curfew: false) != nil, "Less than a minute can't start a visit")
 
-        // Partial refills keep fractional progress.
+        // Partial refills keep fractional progress (6s away = 1s refilled).
         p = fresh()
         browse(&p, yt, from: 0, seconds: 120)
-        p.refresh(now: at(119 + 30 + 4), calendar: cal)
-        check(p.balanceSeconds == 181, "Four seconds away refills one second")
-        p.refresh(now: at(119 + 30 + 6), calendar: cal)
+        p.refresh(now: at(119 + 30 + 8), calendar: cal)
+        check(p.balanceSeconds == 181, "Eight seconds away refills one second")
+        p.refresh(now: at(119 + 30 + 12), calendar: cal)
         check(p.balanceSeconds == 182, "Remainder carries to the next refill")
 
-        // Done button: keep the balance, close the tab out, then refill.
+        // Done button: keep the balance, close the tab out, then refill (30s / 6 = 5s).
         p = fresh()
         browse(&p, yt, from: 0, seconds: 90)
         p.finishVisit(now: at(90))
@@ -94,9 +95,9 @@ struct WebsitePolicyChecks {
         check(p.blockReason(for: yt, now: at(91), curfew: false) != nil, "Done pauses the open tab")
         p.refresh(now: at(120), calendar: cal)
         check(p.blockReason(for: yt, now: at(120), curfew: false) == nil, "Can return after the pause")
-        check(p.balanceSeconds == 220, "Refill starts right after Done")
+        check(p.balanceSeconds == 215, "Refill starts right after Done")
         p.consume(domain: yt, seconds: 1, now: at(120), curfew: false)
-        check(p.balanceSeconds == 160, "Returning after Done is a new visit")
+        check(p.balanceSeconds == 155, "Returning after Done is a new visit")
 
         // State files written before the refilling balance still load.
         let legacy = #"{"day":"2026-10-26","spentSeconds":420,"sessionSpentSeconds":120,"exceptionCount":0,"attemptCount":1}"#
@@ -104,7 +105,7 @@ struct WebsitePolicyChecks {
         migrated.refresh(now: start, calendar: cal)
         check(migrated.spentSeconds == 420 && migrated.balanceSeconds == 180, "Legacy state decodes")
         migrated.refresh(now: at(30), calendar: cal)
-        check(migrated.balanceSeconds == 190, "Legacy debt refills")
+        check(migrated.balanceSeconds == 185, "Legacy debt refills")
         p = fresh()
         p.spentSeconds = 1200
         check(p.blockReason(for: fb, now: start.addingTimeInterval(901), curfew: false) != nil, "Daily budget")
@@ -121,7 +122,7 @@ struct WebsitePolicyChecks {
         check(restored.spentSeconds == 1200 && restored.exceptionCount == 1 && restored.attemptCount == 1, "Restart persists limits")
         restored.refresh(now: start.addingTimeInterval(300), calendar: cal)
         check(!restored.hasException(for: yt, now: start.addingTimeInterval(300)), "Exception expires")
-        check(restored.cooldownUntil == start.addingTimeInterval(1200), "Exception expiry starts cooldown")
+        check(restored.cooldownUntil == start.addingTimeInterval(2100), "Exception expiry starts 30-minute cooldown")
         check(restored.beginRequest(now: start.addingTimeInterval(301), curfew: false), "Second request")
         check(restored.grant(domain: fb, seconds: 60, scope: "buyer", now: start.addingTimeInterval(301), curfew: false), "Second approval")
         restored.refresh(now: start.addingTimeInterval(362), calendar: cal)
