@@ -52,6 +52,6 @@ Native website enforcement polls the foreground browser through Apple Events onc
 
 Search results remain Facebook's native results, including whatever ranking and sponsored material Facebook inserts; the extension blocks browse entry points rather than claiming to classify every result as relevant. Existing loaded Facebook pages need reloading after extension updates.
 
-The legacy companion LocalBridgeServer still has a separate permissive HTTP/CORS design. Website approvals do not use it. This change does not certify its security or redesign companion pairing/authentication.
+Website approvals do not use the local control server. See [its notes](local-control-server.md) for how it is protected.
 
 State: ~/.config/curfew/website_state.json. Original per-domain counters are imported on first launch. Existing focusQuotas settings are superseded for these sites by the shared budget. No Facebook page contents are sent to the local model; it receives the site, the task you type, requested minutes, and previous app name.

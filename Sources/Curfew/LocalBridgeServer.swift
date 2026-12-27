@@ -1,31 +1,52 @@
 import Foundation
 import Network
 
+/// A small control API for programs on this Mac. Every request needs the per-install
+/// secret, and browser requests are always refused. See docs/local-control-server.md.
 public final class LocalBridgeServer: @unchecked Sendable {
-    public static let shared = LocalBridgeServer()
+    public static let shared = LocalBridgeServer(
+        port: 48200,
+        tokenURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Curfew/control-token")
+    )
+    
+    private static let maxRequestBytes = 65536
     
     private var listener: NWListener?
-    private let port: UInt16 = 48200
+    private let port: UInt16
+    private let tokenURL: URL
+    private var token = ""
     private let queue = DispatchQueue(label: "com.smartscreen.bridgeserver")
     
-    private init() {}
+    init(port: UInt16, tokenURL: URL) {
+        self.port = port
+        self.tokenURL = tokenURL
+    }
     
     public func start() {
+        // Without a secret the server stays off; it never runs unprotected.
+        guard let token = Self.loadOrCreateToken(at: tokenURL) else {
+            print("[Curfew] Local bridge is off: its secret could not be read or saved")
+            return
+        }
+        self.token = token
+        
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            let portObj = NWEndpoint.Port(rawValue: self.port)!
-            let l = try NWListener(using: params, on: portObj)
+            // Loopback only, so other devices can't connect.
+            params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: self.port)!)
+            let l = try NWListener(using: params)
             self.listener = l
             
             l.newConnectionHandler = { [weak self] connection in
                 self?.handleConnection(connection)
             }
             
-            l.stateUpdateHandler = { state in
+            l.stateUpdateHandler = { [port] state in
                 switch state {
                 case .ready:
-                    print("[Curfew] Local bridge listening on http://127.0.0.1:48200")
+                    print("[Curfew] Local bridge listening on http://127.0.0.1:\(port)")
                 case .failed(let error):
                     print("[Curfew] Local bridge failed: \(error)")
                 default:
@@ -38,6 +59,67 @@ public final class LocalBridgeServer: @unchecked Sendable {
             print("[Curfew] Could not start NWListener on port \(port): \(error)")
         }
     }
+    
+    // MARK: - Secret
+    
+    /// Reads the per-install secret, or makes a new one if it is missing, damaged,
+    /// a link, or readable by other users of this Mac.
+    static func loadOrCreateToken(at url: URL) -> String? {
+        let existing = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        if existing >= 0 {
+            defer { close(existing) }
+            var info = stat()
+            var buffer = [UInt8](repeating: 0, count: 65)
+            if fstat(existing, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+               info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+               read(existing, &buffer, buffer.count) == 64 {
+                let saved = String(decoding: buffer.prefix(64), as: UTF8.self)
+                if saved.allSatisfy(\.isHexDigit) { return saved }
+            }
+        }
+        
+        // SystemRandomNumberGenerator is cryptographically secure on Apple platforms.
+        let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
+        let folder = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let temporary = folder.appendingPathComponent(".control-token-\(UUID().uuidString)").path
+        // Private from the moment it exists, then moved into place whole.
+        let fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return nil }
+        let written = write(fd, token, token.utf8.count)
+        close(fd)
+        guard written == token.utf8.count, rename(temporary, url.path) == 0 else {
+            unlink(temporary)
+            return nil
+        }
+        return token
+    }
+    
+    /// The status to refuse a request with, or nil if it may go ahead.
+    private func refusal(headerLines: ArraySlice<String>) -> Int? {
+        var headers: [String: [String]] = [:]
+        for line in headerLines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            headers[line[..<colon].lowercased(), default: []]
+                .append(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+        }
+        // A rebinding site reaches this address under its own name, so only accept ours.
+        guard let hosts = headers["host"], hosts.count == 1,
+              ["127.0.0.1:\(port)", "localhost:\(port)"].contains(hosts[0].lowercased()) else { return 403 }
+        // Only browsers send Origin, and no web page is meant to use this server.
+        guard headers["origin"] == nil else { return 403 }
+        guard let auth = headers["authorization"], auth.count == 1,
+              Self.matches(auth[0], "Bearer \(token)") else { return 401 }
+        return nil
+    }
+    
+    /// Compares without stopping at the first difference, so timing reveals nothing useful.
+    private static func matches(_ given: String, _ expected: String) -> Bool {
+        let a = Array(given.utf8), b = Array(expected.utf8)
+        return a.count == b.count && zip(a, b).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+    
+    // MARK: - Requests
     
     private func handleConnection(_ connection: NWConnection) {
         connection.start(queue: queue)
@@ -54,6 +136,15 @@ public final class LocalBridgeServer: @unchecked Sendable {
             var currentData = accumulatedData
             if let data = content {
                 currentData.append(data)
+            }
+            
+            guard error == nil else {
+                connection.cancel()
+                return
+            }
+            guard currentData.count <= Self.maxRequestBytes else {
+                self.sendResponse(connection: connection, status: 413, body: "Too Large")
+                return
             }
             
             guard let reqStr = String(data: currentData, encoding: .utf8) else {
@@ -95,11 +186,9 @@ public final class LocalBridgeServer: @unchecked Sendable {
     }
     
     private func processHttpRequest(reqStr: String, connection: NWConnection) {
-        let lines = reqStr.components(separatedBy: "\r\n")
-        guard let firstLine = lines.first else {
-            sendResponse(connection: connection, status: 400, body: "Bad Request")
-            return
-        }
+        let head = reqStr.range(of: "\r\n\r\n").map { String(reqStr[..<$0.lowerBound]) } ?? reqStr
+        let lines = head.components(separatedBy: "\r\n")
+        let firstLine = lines[0]
         
         let parts = firstLine.components(separatedBy: " ")
         guard parts.count >= 2 else {
@@ -110,13 +199,23 @@ public final class LocalBridgeServer: @unchecked Sendable {
         let method = parts[0].uppercased()
         let path = parts[1]
         
-        // CORS preflight
-        if method == "OPTIONS" {
-            sendCorsOk(connection: connection)
+        if let status = refusal(headerLines: lines.dropFirst()) {
+            sendResponse(connection: connection, status: status, body: "Refused")
             return
         }
         
-        if path.starts(with: "/api/status") {
+        // Reading is GET; anything that changes state is POST.
+        let methods = ["/api/status": "GET", "/api/focus": "POST", "/api/watch-event": "POST", "/api/arbitrate": "POST"]
+        guard let allowed = methods[path] else {
+            sendResponse(connection: connection, status: 404, body: "Not Found")
+            return
+        }
+        guard method == allowed else {
+            sendResponse(connection: connection, status: 405, body: "Method Not Allowed")
+            return
+        }
+        
+        if path == "/api/status" {
             let state = StorageManager.shared.state
             DispatchQueue.main.async { [weak self] in
                 let activeApp = AppTracker.shared.activeAppName
@@ -137,7 +236,7 @@ public final class LocalBridgeServer: @unchecked Sendable {
             return
         }
         
-        if path.starts(with: "/api/focus") && method == "POST" {
+        if path == "/api/focus" {
             if let bodyData = extractBody(reqStr: reqStr) {
                 if let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
                     if let active = json["active"] as? Bool {
@@ -154,7 +253,7 @@ public final class LocalBridgeServer: @unchecked Sendable {
             return
         }
         
-        if path.starts(with: "/api/watch-event") && method == "POST" {
+        if path == "/api/watch-event" {
             if let bodyData = extractBody(reqStr: reqStr) {
                 if let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
                     if let totalMin = json["totalMinutesToday"] as? Int {
@@ -168,7 +267,7 @@ public final class LocalBridgeServer: @unchecked Sendable {
             return
         }
         
-        if path.starts(with: "/api/arbitrate") && method == "POST" {
+        if path == "/api/arbitrate" {
             if let bodyData = extractBody(reqStr: reqStr),
                let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
                 let task = json["task"] as? String ?? "Mobile Intent"
@@ -203,10 +302,7 @@ public final class LocalBridgeServer: @unchecked Sendable {
                 return
             }
             sendResponse(connection: connection, status: 400, body: "Bad Request")
-            return
         }
-        
-        sendResponse(connection: connection, status: 404, body: "Not Found")
     }
     
     private func extractBody(reqStr: String) -> Data? {
@@ -217,24 +313,12 @@ public final class LocalBridgeServer: @unchecked Sendable {
         return nil
     }
     
-    private func sendCorsOk(connection: NWConnection) {
-        let resp = "HTTP/1.1 204 No Content\r\n" +
-                   "Access-Control-Allow-Origin: *\r\n" +
-                   "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
-                   "Access-Control-Allow-Headers: Content-Type, Accept\r\n" +
-                   "Connection: close\r\n\r\n"
-        connection.send(content: resp.data(using: .utf8), completion: .contentProcessed({ _ in
-            connection.cancel()
-        }))
-    }
-    
     private func sendResponse(connection: NWConnection, status: Int, contentType: String = "text/plain", body: String) {
         let statusText = status == 200 ? "OK" : (status == 404 ? "Not Found" : "Error")
         let bodyData = body.data(using: .utf8) ?? Data()
         let resp = "HTTP/1.1 \(status) \(statusText)\r\n" +
                    "Content-Type: \(contentType)\r\n" +
                    "Content-Length: \(bodyData.count)\r\n" +
-                   "Access-Control-Allow-Origin: *\r\n" +
                    "Connection: close\r\n\r\n" + body
         
         connection.send(content: resp.data(using: .utf8), completion: .contentProcessed({ _ in
