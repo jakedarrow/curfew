@@ -135,7 +135,7 @@ public final class WiFiTracker: NSObject, CLLocationManagerDelegate, @unchecked 
         return nil
     }
     
-    /// Returns true if a given SSID matches the configured curfew networks (e.g. "wuffen").
+    /// Returns true if a given SSID matches the configured curfew networks (e.g. "ExampleHomeWiFi").
     public func isCurfewSSID(_ ssid: String) -> Bool {
         guard let valid = sanitizeSSID(ssid) else { return false }
         let curfewNetworks = Config.curfewWifiSSIDs
@@ -146,7 +146,7 @@ public final class WiFiTracker: NSObject, CLLocationManagerDelegate, @unchecked 
     
     /// Determines whether the current network environment should enforce curfew limiting.
     /// Returns `true` if:
-    /// - Connected to a designated curfew network (e.g. "wuffen").
+    /// - Connected to a designated curfew network (e.g. "ExampleHomeWiFi").
     /// - Offline / disconnected / unconfirmed (prevents turning off Wi-Fi or hiding SSID as a bypass loophole).
     /// Returns `false` ONLY if connected to a confirmed away network.
     public func shouldEnforceCurfewNetwork() -> Bool {
