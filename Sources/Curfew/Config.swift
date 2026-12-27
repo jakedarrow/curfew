@@ -108,9 +108,11 @@ public struct Config: Sendable {
     }()
     
     // MARK: - Key Wi-Fi Networks
-    public static let curfewWifiSSIDs: [String] = loadedUserConfig?.curfewWifiSSIDs ?? loadedUserConfig?.homeWifiSSIDs ?? ["wuffen"]
+    /// Networks where the bedtime lock applies; falls back to `homeWifiSSIDs`.
+    /// Empty by default, so every identified network counts as away until the user names one.
+    public static let curfewWifiSSIDs: [String] = loadedUserConfig?.curfewWifiSSIDs ?? loadedUserConfig?.homeWifiSSIDs ?? []
     public static let workWifiSSIDs: [String] = loadedUserConfig?.workWifiSSIDs ?? ["WorkWiFi"]
-    public static let homeWifiSSIDs: [String] = loadedUserConfig?.homeWifiSSIDs ?? ["wuffen"]
+    public static let homeWifiSSIDs: [String] = loadedUserConfig?.homeWifiSSIDs ?? []
     public static let girlfriendWifiSSIDs: [String] = loadedUserConfig?.girlfriendWifiSSIDs ?? ["PartnerWiFi"]
     
     // MARK: - Schedule Helpers
