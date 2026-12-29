@@ -6,17 +6,21 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate {
     public static let shared = DaytimeArbitrationModal()
     private var window: KeyableLockWindow?
     private var domain = ""
+    /// Set when the request is for one more open rather than more time.
+    private var openKey: String?
+    private var usageLabel: NSTextField?
     private var generation = UUID()
     private var taskField: NSTextField?
     private var minutesControl: NSSegmentedControl?
     private var statusLabel: NSTextField?
     private var submitButton: NSButton?
 
-    public func present(for domain: String, reason: String = "Your browsing session is paused.") {
+    public func present(for domain: String, reason: String = "Your browsing session is paused.", openKey: String? = nil) {
         close()
         self.domain = domain
+        self.openKey = openKey
         let win = KeyableLockWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 540), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        win.title = "Curfew · Website Limits"
+        win.title = openKey == nil ? "Curfew · Website Limits" : "Curfew · Open Limits"
         win.appearance = NSAppearance(named: .darkAqua)
         win.isReleasedWhenClosed = false
         win.delegate = self
@@ -43,12 +47,13 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             return view
         }
-        _ = label("Time to step away", size: 24, bold: true)
+        _ = label(openKey == nil ? "Time to step away" : "No opens left today", size: 24, bold: true)
         _ = label(reason, size: 14)
-        let policy = WebsiteAccessManager.shared.policy
-        _ = label("\(domain) · \(policy.spentSeconds / 60)/20 minutes shared today · \(policy.exceptionCount)/2 task exceptions used")
+        usageLabel = label(usageText)
         _ = label("Take a walk, stretch, or make some tea. Your other apps and tabs remain available.")
-        _ = label("Need this site for a specific task? Describe what you'll finish.", bold: true)
+        _ = label(openKey != nil
+            ? "Need one more open for a specific task? Describe what you'll finish."
+            : "Need this site for a specific task? Describe what you'll finish.", bold: true)
         let field = NSTextField()
         field.placeholderString = "Reply to the buyer collecting my desk today"
         field.translatesAutoresizingMaskIntoConstraints = false
@@ -57,16 +62,19 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate {
         taskField = field
         let duration = NSSegmentedControl(labels: ["1 minute", "3 minutes", "5 minutes"], trackingMode: .selectOne, target: nil, action: nil)
         duration.selectedSegment = 0
+        duration.isHidden = openKey != nil
         stack.addArrangedSubview(duration)
         minutesControl = duration
-        let status = label("Requests are limited to three per day. Exceptions stay on this site and never extend bedtime.")
+        let status = label(openKey != nil
+            ? "Your Mac's AI model reviews this. An approval gives exactly one more open."
+            : "Requests are limited to three per day. Exceptions stay on this site and never extend bedtime.")
         statusLabel = status
         let buttons = NSStackView()
         buttons.orientation = .horizontal
         buttons.spacing = 12
         let leave = NSButton(title: "Back to Work / Take a Break", target: self, action: #selector(handleLeave))
         leave.bezelStyle = .rounded
-        let submit = NSButton(title: "Request Task Access", target: self, action: #selector(handleSubmit))
+        let submit = NSButton(title: openKey == nil ? "Request Task Access" : "Ask for One More Open", target: self, action: #selector(handleSubmit))
         submit.bezelStyle = .rounded
         submit.keyEquivalent = "\r"
         buttons.addArrangedSubview(leave)
@@ -78,6 +86,21 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate {
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         win.makeFirstResponder(field)
+    }
+
+    private var usageText: String {
+        let policy = WebsiteAccessManager.shared.policy
+        return openKey != nil
+            ? "\(policy.attemptCount)/3 requests and \(policy.exceptionCount)/2 approvals used today"
+            : "\(domain) · \(policy.spentSeconds / 60)/20 minutes shared today · \(policy.exceptionCount)/2 task exceptions used"
+    }
+
+    public func isShowing(_ domain: String) -> Bool { window != nil && self.domain == domain }
+
+    /// Demo only: fills in and sends a request as if typed.
+    func submitForDemo(_ task: String) {
+        taskField?.stringValue = task
+        handleSubmit()
     }
 
     public func renderPreview(to path: String) {
@@ -106,18 +129,23 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate {
         }
         let minutes = [1, 3, 5][max(0, min(2, minutesControl?.selectedSegment ?? 0))]
         let id = generation
-        let target = domain
+        let target = domain, key = openKey
         submitButton?.isEnabled = false
         taskField?.isEnabled = false
         minutesControl?.isEnabled = false
         statusLabel?.stringValue = "Reviewing your task… You can leave this window at any time."
         Task {
-            let result = await WebsiteAccessManager.shared.request(domain: target, task: task, minutes: minutes)
+            let result = if let key {
+                await WebsiteAccessManager.shared.requestOpen(name: target, key: key, task: task)
+            } else {
+                await WebsiteAccessManager.shared.request(domain: target, task: task, minutes: minutes)
+            }
             guard self.generation == id, self.window != nil else { return }
             if result.isApproved {
                 self.close()
             } else {
                 self.statusLabel?.stringValue = result.reasoning
+                self.usageLabel?.stringValue = self.usageText
                 self.submitButton?.isEnabled = true
                 self.taskField?.isEnabled = true
                 self.minutesControl?.isEnabled = true

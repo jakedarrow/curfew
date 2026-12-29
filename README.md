@@ -167,3 +167,12 @@ and a five-minute balance that refills while you're away (full after 30 minutes)
 Each visit costs at least one minute. Website-only task exceptions use
 separate timers and cannot unlock bedtime curfew. See [the audit and operating
 notes](docs/website-limits.md) for behavior, tests, and practical limits.
+
+### Open limits
+
+Limit how many times a day you open a site or app, such as YouTube 5 and Instagram 2.
+When they run out, you can ask the local AI model for one more. See
+[open limits](docs/open-limits.md).
+
+Curfew can also review the same requests from [Curfew for iOS](https://github.com/jakedarrow/curfew-ios).
+Choose **Pair iPhone…** in the menu. See [iPhone requests](docs/phone-requests.md).
