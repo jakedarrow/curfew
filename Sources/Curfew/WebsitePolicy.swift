@@ -193,6 +193,13 @@ public struct WebsitePolicy: Codable, Sendable {
         return true
     }
 
+    /// Counts an approved extra open against the same daily approval cap as time exceptions.
+    public mutating func countOpenApproval(now: Date, curfew: Bool) -> Bool {
+        guard !curfew, exceptionCount < Self.maxExceptionsPerDay, (exceptionUntil ?? .distantPast) <= now else { return false }
+        exceptionCount += 1
+        return true
+    }
+
     public func remainingSeconds(for domain: String, now: Date) -> Int {
         if hasException(for: domain, now: now) { return max(0, Int((exceptionUntil ?? now).timeIntervalSince(now))) }
         return max(0, min(Self.dailySeconds - spentSeconds, availableSeconds(now: now)))

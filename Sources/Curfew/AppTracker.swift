@@ -100,7 +100,7 @@ public final class AppTracker {
     }
     
     private func checkBrowserDomainQuotas() {
-        WebsiteAccessManager.shared.tick(app: activeAppName)
+        WebsiteAccessManager.shared.tick(app: activeAppName, bundleID: activeAppBundleId)
         currentDistractionDomain = WebsiteAccessManager.shared.currentDomain
     }
 

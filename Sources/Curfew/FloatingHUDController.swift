@@ -99,12 +99,31 @@ public final class FloatingHUDController: NSObject {
         presentWindow()
     }
     
-    public func showWebsiteQuota(domain: String, secondsRemaining: Int, isException: Bool) {
+    public func showWebsiteQuota(domain: String, secondsRemaining: Int, isException: Bool, opens: String? = nil) {
         showDomainQuota(domain: domain, secondsRemaining: secondsRemaining)
         guard isDomainQuotaMode else { return }
-        secondaryLabel?.stringValue = isException ? "Task exception · \(domain)" : "Shared browsing · \(domain)"
+        secondaryLabel?.stringValue = isException ? "Task exception · \(domain)" : (opens.map { "\(domain) · \($0)" } ?? "Shared browsing · \(domain)")
+        secondaryLabel?.toolTip = secondaryLabel?.stringValue
         actionButton?.title = "Done / Take Break"
         actionButton?.action = #selector(handleWebsiteDone)
+    }
+
+    /// For a site or app that has an open limit but no time budget.
+    public func showOpens(name: String, summary: String) {
+        showDomainQuota(domain: name, secondsRemaining: 0)
+        guard isDomainQuotaMode else { return }
+        primaryLabel?.stringValue = "OPEN"
+        primaryLabel?.textColor = NSColor(calibratedRed: 0.38, green: 0.85, blue: 0.98, alpha: 1.0)
+        secondaryLabel?.stringValue = "\(name) · \(summary)"
+        secondaryLabel?.toolTip = secondaryLabel?.stringValue
+        actionButton?.title = "Done"
+        actionButton?.action = #selector(handleOpenDone)
+    }
+
+    public var windowNumber: Int? { window?.windowNumber }
+
+    @objc private func handleOpenDone() {
+        WebsiteAccessManager.shared.finishOpen()
     }
 
     @objc private func handleWebsiteDone() {

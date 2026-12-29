@@ -8,6 +8,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenu: NSMenu!
     
     private var statusAndCurfewMenuItem: NSMenuItem!
+    private var opensMenuItem: NSMenuItem!
     private var taskCompleteMenuItem: NSMenuItem!
     private var emergencyResolvedMenuItem: NSMenuItem!
     private var sandboxPreviewMenuItem: NSMenuItem!
@@ -46,6 +47,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Start Tracker & Local Bridge
         AppTracker.shared.start()
         LocalBridgeServer.shared.start()
+        PhoneRequestServer.shared.startIfPaired()
         WiFiTracker.shared.refresh()
         HealthContextBridge.shared.start()
         
@@ -158,6 +160,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let websiteItem = NSMenuItem(title: "Website Limits / Request Task Access…", action: #selector(websiteLimitsAction), keyEquivalent: "")
         websiteItem.target = self
         statusMenu.addItem(websiteItem)
+        opensMenuItem = NSMenuItem(title: "Opens Left Today", action: nil, keyEquivalent: "")
+        opensMenuItem.submenu = NSMenu()
+        opensMenuItem.isHidden = true
+        statusMenu.addItem(opensMenuItem)
+        let pairItem = NSMenuItem(title: "Pair iPhone…", action: #selector(pairPhoneAction), keyEquivalent: "")
+        pairItem.target = self
+        statusMenu.addItem(pairItem)
         
         statusMenu.addItem(NSMenuItem.separator())
         
@@ -247,7 +256,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         WebsiteAccessManager.shared.presentRequest()
     }
 
+    @objc private func pairPhoneAction() {
+        guard let link = PhoneRequestServer.shared.pair() else { return }
+        PhonePairingWindow.shared.present(link: link)
+    }
+
+    private func updateOpensMenu() {
+        let lines = WebsiteAccessManager.shared.opensSummary
+        guard let menu = opensMenuItem.submenu, menu.items.map(\.title) != lines else { return }
+        opensMenuItem.isHidden = lines.isEmpty
+        menu.items = lines.map {
+            let item = NSMenuItem(title: $0, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            return item
+        }
+    }
+
     func updateMenuState() {
+        updateOpensMenu()
         let chime = ChimeTimerManager.shared
         let state = StorageManager.shared.state
         let isEmergencyActive = state.focusModeActive && state.currentSessionName.starts(with: "Emergency Override")
@@ -484,6 +510,7 @@ func runMain() {
         app.run()
         return
     }
+    if OpenLimitDemo.runIfRequested(app: app) { return }
     do {
         try StartupService.install()
         if ProcessInfo.processInfo.environment[StartupService.managedEnvironmentKey] != "1" {

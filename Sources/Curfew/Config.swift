@@ -31,6 +31,8 @@ public struct Config: Sendable {
         var focusQuotas: [String: Int]?
         var fileBypassPath: String?
         var hotCornerBypassEnabled: Bool?
+        var siteOpenLimits: [String: Int]?
+        var appOpenLimits: [String: Int]?
     }
     
     private static let loadedUserConfig: UserConfig? = {
@@ -81,6 +83,10 @@ public struct Config: Sendable {
         "instagram.com": 5
     ]
     
+    // MARK: - Daily Open Limits
+    /// Opens per day by site and by app. Anything not listed is unlimited.
+    public static let openLimits = OpenLimits(sites: loadedUserConfig?.siteOpenLimits ?? [:], apps: loadedUserConfig?.appOpenLimits ?? [:])
+
     // MARK: - Social Stake / Emergency Contact
     public static let girlfriendContact: String = loadedUserConfig?.girlfriendContact ?? "+10000000000"
     

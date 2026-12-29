@@ -155,6 +155,12 @@ public final class IntentArbitrator: @unchecked Sendable {
         }
     }
 
+    /// Reviews one more open for this Mac or the paired iPhone. Returns nil, which grants nothing, if the model can't answer.
+    public func evaluateExtraOpen(request: OpenRequest) async -> OpenVerdict? {
+        try? await OllamaBridge.shared.evaluateExtraOpen(
+            app: String(request.app.prefix(60)), task: String(request.task.prefix(1000)))
+    }
+
     public static func validatedDaytimeDecision(_ response: OllamaDecisionResponse, requestedMinutes: Int, task: String) -> ArbitrationResult {
         let decision = response.decision.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let minutes = WebsitePolicy.validatedGrant(decision: decision, granted: response.granted_minutes, requested: requestedMinutes)
