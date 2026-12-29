@@ -11,6 +11,7 @@ public struct AppState: Codable, Sendable {
     public var allowedApps: [String]
     public var blockedApps: [String]
     public var domainSecondsSpentToday: [String: Int]
+    public var vacation: Vacation?
     
     public var isQuotaExceeded: Bool {
         return todayMinutesSpent >= dailyLimitMinutes
@@ -52,6 +53,7 @@ public struct AppState: Codable, Sendable {
         self.allowedApps = try container.decodeIfPresent([String].self, forKey: .allowedApps) ?? Config.weekendAllowedApps
         self.blockedApps = try container.decodeIfPresent([String].self, forKey: .blockedApps) ?? ["YouTube", "Twitter", "X", "TikTok", "Instagram"]
         self.domainSecondsSpentToday = try container.decodeIfPresent([String: Int].self, forKey: .domainSecondsSpentToday) ?? [:]
+        self.vacation = try container.decodeIfPresent(Vacation.self, forKey: .vacation)
     }
     
     public static var `default`: AppState {

@@ -18,6 +18,7 @@ The sample was kept locally and is not stored in the repository.
 
 ## Repairs
 
+- Since then, bedtime applies on every network and nothing calls WiFiTracker. It is kept for later.
 - Network I/O now runs on a serial background queue. Main-thread callers read a
   cached snapshot and hold locks only for short state reads/updates. The ipconfig
   fallback has a two-second timeout. Unknown/stale network state enforces curfew.
@@ -59,10 +60,10 @@ The frozen PID 694 was terminated and the fixed app started under launchd.
 Commands for repeatable safe checks:
 
 ```sh
-swiftc Sources/Curfew/Config.swift Sources/Curfew/StartupService.swift Sources/Curfew/MainLoopWatchdog.swift Sources/Curfew/WiFiTracker.swift Tests/StartupReliabilityChecks.swift -o /tmp/curfew-startup-checks
+swiftc Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPolicy.swift Sources/Curfew/WebsitePolicy.swift Sources/Curfew/StartupService.swift Sources/Curfew/MainLoopWatchdog.swift Sources/Curfew/WiFiTracker.swift Tests/StartupReliabilityChecks.swift -o /tmp/curfew-startup-checks
 /tmp/curfew-startup-checks
 python3 Tests/launchd-recovery-check.py
-swiftc Sources/Curfew/Config.swift Tests/CurfewScheduleChecks.swift -o /tmp/curfew-schedule-checks
+swiftc Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPolicy.swift Sources/Curfew/WebsitePolicy.swift Tests/CurfewScheduleChecks.swift -o /tmp/curfew-schedule-checks
 /tmp/curfew-schedule-checks
 ```
 

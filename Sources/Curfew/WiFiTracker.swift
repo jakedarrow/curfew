@@ -9,6 +9,7 @@ public enum WiFiStrategyProfile: String, Sendable {
     case standard = "Standard"
 }
 
+/// Not used right now: bedtime applies on every network. Kept on purpose for later.
 public final class WiFiTracker: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
     public static let shared = WiFiTracker()
     
