@@ -15,7 +15,7 @@ Curfew eliminates late-night doomscrolling and midnight rabbit holes by locking 
 
 ### What it does
 
-* **Enforced Bedtime Lock:** When your curfew window starts (default 10:00 PM on weeknights while on your designated home Wi-Fi network, such as `ExampleHomeWiFi`), Curfew renders a full-screen, system-level lock screen with progressive warning pulses (15 min, 5 min, 1 min) before engagement. Outside of these bounds (away networks or weekends), limiting is automatically disabled.
+* **Enforced Bedtime Lock:** When your curfew window starts (default 10:00 PM on weeknights), Curfew renders a full-screen, system-level lock screen with progressive warning pulses (15 min, 5 min, 1 min) before engagement. It applies on every network, so switching Wi-Fi isn't a way around it. Weekends are off, and **Vacation…** in the menu turns it off for a trip.
 * **Smart AI Task Arbitrator:** Need to request a late-night extension? Curfew queries a local LLM via [Ollama](https://ollama.ai) (`llama3.1:8b`) with Chain-of-Thought reasoning to evaluate deliverable clarity, urgency, and bedtime procrastination.
 * **Persistent Multi-Turn Session Memory:** Retains tonight's requests, counter-offers, and concessions in `~/.config/curfew/session_ledger.json` like a continuous conversation. The agent remembers all previous interactions throughout the night and prevents badgering naturally without artificial state machines.
 * **Static GPU Prefix Caching:** Uses a 100% static system prompt allowing Ollama to reuse GPU KV attention caches across requests, dropping prompt evaluation times to <80ms.
@@ -66,22 +66,18 @@ already past bedtime, activation may immediately show the curfew lock.
 
 ### Configuration
 
-Set your home Wi-Fi name to turn on the bedtime lock at home; everything else has a default. To set it, or to customize your schedule, emergency contact, or allowed apps, create a configuration file at `~/.config/curfew/config.json`:
+Everything has a default. To customize your schedule, emergency contact, or allowed apps, create a configuration file at `~/.config/curfew/config.json`:
 
 ```json
 {
   "weeknightBedtimeStartHour": 22,
   "weeknightBedtimeStartMinute": 0,
   "weeknightBedtimeEndHour": 5,
-  "curfewWifiSSIDs": ["ExampleHomeWiFi"],
   "targetSleepHours": 8.0,
   "minimumAcceptableSleepHours": 7.0,
   "girlfriendContact": "+14255550199",
   "testContact": "+14255550100",
   "chimeIntervalSeconds": 60.0,
-  "homeWifiSSIDs": ["ExampleHomeWiFi"],
-  "workWifiSSIDs": ["OfficeWiFi"],
-  "girlfriendWifiSSIDs": ["PartnerWiFi"],
   "weekendAllowedApps": [
     "Logic Pro",
     "Xcode",
@@ -101,13 +97,15 @@ Set your home Wi-Fi name to turn on the bedtime lock at home; everything else ha
 }
 ```
 
-#### Home Wi-Fi
+#### Vacation
 
-Replace `ExampleHomeWiFi` with your own network name. `curfewWifiSSIDs` lists the
-networks where the bedtime lock applies; if you leave it out, Curfew uses
-`homeWifiSSIDs`. If neither is set, no network counts as home, so the lock stays off
-on any Wi-Fi network Curfew can identify. It still applies when Wi-Fi is off or the
-network name can't be read, so turning off Wi-Fi isn't a way around it.
+Choose **Vacation…** in the menu and pick your first night off and the day you're back.
+Bedtime returns that night. A vacation can start tomorrow at the earliest, so it can't
+be used to skip tonight. Website and open limits stay on.
+
+```bash
+swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPolicy.swift Sources/Curfew/WebsitePolicy.swift Sources/Curfew/StorageManager.swift Sources/Curfew/Vacation.swift Tests/VacationChecks.swift -o /tmp/curfew-vacation-checks && /tmp/curfew-vacation-checks
+```
 
 #### Sleep data
 
@@ -127,7 +125,7 @@ network.
 Checks (add `CURFEW_LIVE_NEON=1` to also query Neon):
 
 ```bash
-swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/HealthContextBridge.swift Tests/HealthContextChecks.swift -o /tmp/curfew-health-checks && /tmp/curfew-health-checks
+swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPolicy.swift Sources/Curfew/WebsitePolicy.swift Sources/Curfew/HealthContextBridge.swift Tests/HealthContextChecks.swift -o /tmp/curfew-health-checks && /tmp/curfew-health-checks
 ```
 
 ---

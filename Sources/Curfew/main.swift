@@ -9,6 +9,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     private var statusAndCurfewMenuItem: NSMenuItem!
     private var opensMenuItem: NSMenuItem!
+    private var vacationMenuItem: NSMenuItem!
     private var taskCompleteMenuItem: NSMenuItem!
     private var emergencyResolvedMenuItem: NSMenuItem!
     private var sandboxPreviewMenuItem: NSMenuItem!
@@ -48,7 +49,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppTracker.shared.start()
         LocalBridgeServer.shared.start()
         PhoneRequestServer.shared.startIfPaired()
-        WiFiTracker.shared.refresh()
         HealthContextBridge.shared.start()
         
         // App Change & Screen-Time Ticks
@@ -69,7 +69,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppTracker.shared.onSystemWoke = { [weak self] in
             // Clear manual suppression on wake-up
             self?.isCurfewManuallySuppressed = false
-            WiFiTracker.shared.refresh()
             self?.updateMenuState()
         }
         
@@ -164,6 +163,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         opensMenuItem.submenu = NSMenu()
         opensMenuItem.isHidden = true
         statusMenu.addItem(opensMenuItem)
+        vacationMenuItem = NSMenuItem(title: "Vacation…", action: #selector(vacationAction), keyEquivalent: "")
+        vacationMenuItem.target = self
+        statusMenu.addItem(vacationMenuItem)
         let pairItem = NSMenuItem(title: "Pair iPhone…", action: #selector(pairPhoneAction), keyEquivalent: "")
         pairItem.target = self
         statusMenu.addItem(pairItem)
@@ -256,6 +258,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         WebsiteAccessManager.shared.presentRequest()
     }
 
+    @objc private func vacationAction() {
+        VacationWindow.present()
+        updateMenuState()
+    }
+
     @objc private func pairPhoneAction() {
         guard let link = PhoneRequestServer.shared.pair() else { return }
         PhonePairingWindow.shared.present(link: link)
@@ -274,18 +281,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func updateMenuState() {
         updateOpensMenu()
+        vacationMenuItem.title = VacationWindow.menuTitle
         let chime = ChimeTimerManager.shared
         let state = StorageManager.shared.state
         let isEmergencyActive = state.focusModeActive && state.currentSessionName.starts(with: "Emergency Override")
         
-        // Determine Curfew Window (10:00 PM to 5:00 AM on Weeknights when on Curfew Network / Offline)
+        // Weeknights on every network, unless you're on vacation
         let now = Date()
-        let isWithinCurfewSchedule = Config.isWithinWeeknightCurfewWindow(for: now)
-        let shouldEnforceNetwork = WiFiTracker.shared.shouldEnforceCurfewNetwork()
-        let isAwayNetwork = WiFiTracker.shared.isConnectedToAwayNetwork
+        let isVacation = Bedtime.isVacation(at: now)
         let isWeekendNight = Config.isWeekendNight(for: now)
         
-        let realCurfew = isWithinCurfewSchedule && shouldEnforceNetwork
+        let realCurfew = Bedtime.isOn(at: now)
         
         // Avoid infinite re-lock loop if curfew was manually suppressed by emergency override or test exit
         let isCurfew = (realCurfew && !isCurfewManuallySuppressed) || isSimulatingCurfew
@@ -356,9 +362,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 .foregroundColor: isSimulatingCurfew ? NSColor.systemYellow : NSColor.systemRed
             ]
             statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
-        } else if isAwayNetwork && (isWithinCurfewSchedule || Config.isWeeknightEvening(for: now)) {
-            let ssid = WiFiTracker.shared.currentSSID
-            let text = "Away (\(ssid)) • Curfew Inactive"
+        } else if isVacation {
+            let text = "On Vacation • No Bedtime Tonight"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 13),
                 .foregroundColor: NSColor.secondaryLabelColor
@@ -372,8 +377,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             ]
             statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
         } else {
-            let networkLabel = WiFiTracker.shared.isSSIDConfirmed ? " (\(WiFiTracker.shared.currentSSID))" : ""
-            let text = isCurfewManuallySuppressed ? "Curfew Manually Unlocked Tonight" : "Home\(networkLabel) • Curfew at \(curfewHourFormatted)"
+            let text = isCurfewManuallySuppressed ? "Curfew Manually Unlocked Tonight" : "Curfew at \(curfewHourFormatted)"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 13),
                 .foregroundColor: isCurfewManuallySuppressed ? NSColor.systemOrange : NSColor.labelColor

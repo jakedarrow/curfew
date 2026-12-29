@@ -110,8 +110,8 @@ public final class AppTracker {
         // Only run pre-curfew warnings on weeknights (Sun-Thu evenings)
         guard Config.isWeeknightEvening(for: now) else { return }
         
-        // Suppress warnings when away from home/curfew network
-        guard WiFiTracker.shared.shouldEnforceCurfewNetwork() else { return }
+        // Nothing to warn about on vacation
+        guard !Bedtime.isVacation(at: now) else { return }
         
         let calendar = Calendar.current
         let hour = calendar.component(.hour, from: now)

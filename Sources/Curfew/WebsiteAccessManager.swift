@@ -22,7 +22,7 @@ public final class WebsiteAccessManager {
     private var placeholderFile: URL
     private var pendingRequest: UUID?
     public private(set) var currentDomain: String?
-    public var isCurfew: Bool { Config.isWithinWeeknightCurfewWindow() }
+    public var isCurfew: Bool { Bedtime.isOn() }
 
     private static let pausePage = """
     <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
