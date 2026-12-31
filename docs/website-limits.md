@@ -46,6 +46,12 @@ node --test ../search-only-youtube/tests/marketplace-policy.test.cjs
 swift build -c release
 ```
 
+Check that the floating clock recovers if macOS drops it from the current desktop. Shows the clock for a few seconds; run it from a full-screen app:
+
+```sh
+swiftc -parse-as-library $(ls Sources/Curfew/*.swift | grep -v main.swift) Tests/ClockSpaceChecks.swift -o /tmp/curfew-clock-checks && /tmp/curfew-clock-checks
+```
+
 ## Practical limits
 
 Native website enforcement polls the foreground browser through Apple Events once per second and requires Curfew's Automation permission for that browser. It is a personal commitment tool, not tamper-resistant parental control or a network firewall: unsupported browsers, disabling/quitting Curfew, and the preserved emergency mechanisms are outside this enforcement boundary. A website may appear briefly before being paused. Background tabs are not actively monitored. Approved task text is a scope reminder; the model cannot verify completion, and the grant enforces site access rather than individual clicks within that site. Website exceptions are blocked during the bedtime schedule even when away from the home network.

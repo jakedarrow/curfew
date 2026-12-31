@@ -29,9 +29,7 @@ public final class FloatingHUDController: NSObject {
         isWarningMode = false
         isDomainQuotaMode = false
         warningDismissTimer?.invalidate()
-        if window == nil {
-            createWindow()
-        }
+        prepareWindow()
         
         configureForTask(taskName: taskName, suggestedScope: suggestedScope, seconds: initialSeconds)
         presentWindow()
@@ -42,9 +40,7 @@ public final class FloatingHUDController: NSObject {
         isWarningMode = false
         isDomainQuotaMode = false
         warningDismissTimer?.invalidate()
-        if window == nil {
-            createWindow()
-        }
+        prepareWindow()
         
         configureForEmergency(reason: reason)
         presentWindow()
@@ -55,9 +51,7 @@ public final class FloatingHUDController: NSObject {
         isWarningMode = true
         isDomainQuotaMode = false
         warningDismissTimer?.invalidate()
-        if window == nil {
-            createWindow()
-        }
+        prepareWindow()
         
         configureForPreLockWarning(minutesRemaining: minutesRemaining)
         presentWindow()
@@ -79,9 +73,7 @@ public final class FloatingHUDController: NSObject {
         isWarningMode = false
         currentDomain = domain
         warningDismissTimer?.invalidate()
-        if window == nil {
-            createWindow()
-        }
+        prepareWindow()
         
         let mins = max(0, secondsRemaining) / 60
         let secs = max(0, secondsRemaining) % 60
@@ -136,9 +128,7 @@ public final class FloatingHUDController: NSObject {
         isWarningMode = false
         currentDomain = domain
         warningDismissTimer?.invalidate()
-        if window == nil {
-            createWindow()
-        }
+        prepareWindow()
         
         primaryLabel?.stringValue = "LIMIT"
         primaryLabel?.textColor = NSColor(calibratedRed: 1.0, green: 0.28, blue: 0.34, alpha: 1.0)
@@ -191,6 +181,15 @@ public final class FloatingHUDController: NSObject {
         primaryLabel?.stringValue = String(format: "%02d:%02d", mins, secs)
     }
     
+    /// macOS can leave a long-lived panel pinned to one desktop despite `.canJoinAllSpaces`, so it
+    /// never appears over a full-screen app. A new panel joins every Space, so rebuild it each time
+    /// it reappears, or if it's showing somewhere the user isn't looking.
+    private func prepareWindow() {
+        if let window, window.isVisible, window.isOnActiveSpace { return }
+        window?.orderOut(nil)
+        createWindow()
+    }
+
     private func presentWindow() {
         guard let win = window else { return }
         
