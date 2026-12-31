@@ -31,6 +31,7 @@ struct LockCardChecks {
     }
 
     static func main() {
+        guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil else { print("Set CFFIXED_USER_HOME to a throwaway folder."); exit(1) }
         NSApplication.shared.setActivationPolicy(.prohibited)
         window.contentView!.addSubview(card)
         card.actions = LockCard.Actions(
