@@ -7,7 +7,8 @@ final class LockCard: NSView, NSTextFieldDelegate {
         case home
         case ask
         case checking
-        case answer(ArbitrationResult)
+        /// `retrying` is the decision being answered when the model didn't respond.
+        case answer(ArbitrationResult, retrying: ArbitrationResult? = nil)
         case reply(ArbitrationResult)
         case reminder(saved: Bool)
         case emergency
@@ -40,7 +41,6 @@ final class LockCard: NSView, NSTextFieldDelegate {
     var emergencyMode = EmergencyMode.testOnly
     var now: () -> Date = { Date() }
 
-    private var clock: NSTextField?
     private var clockTimer: Timer?
     /// Fields and what Return does in each, for the screen showing now.
     private var submit: (() -> Void)?
@@ -83,7 +83,7 @@ final class LockCard: NSView, NSTextFieldDelegate {
         case .ask: return ask()
         case .checking: return waiting("Checking your request")
         case .sendingTestText: return waiting("Sending the test text")
-        case .answer(let result): return answer(result)
+        case .answer(let result, let earlier): return answer(result, retrying: earlier)
         case .reply(let result): return reply(result)
         case .reminder(let saved):
             return message(
@@ -101,16 +101,7 @@ final class LockCard: NSView, NSTextFieldDelegate {
     private func home() -> (NSStackView, NSView?) {
         let clock = Theme.label(timeText, size: 76, weight: .light)
         clock.font = .monospacedDigitSystemFont(ofSize: 76, weight: .light)
-        self.clock = clock
-        // Common modes, so it keeps up while a menu or alert is open.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let clock = self.clock, clock.stringValue != self.timeText else { return }
-                clock.stringValue = self.timeText
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        clockTimer = timer
+        keepCurrent(clock) { [weak self] in self?.timeText }
 
         let sleep = Theme.mainButton("Sleep", width: 220) { [weak self] in self?.actions.sleep() }
         let more = Theme.textButton("Ask for more time") { [weak self] in self?.actions.show(.ask) }
@@ -125,6 +116,19 @@ final class LockCard: NSView, NSTextFieldDelegate {
         stack.setCustomSpacing(48, after: until)
         stack.setCustomSpacing(12, after: sleep)
         return (stack, sleep)
+    }
+
+    /// Updates text that shows the time, until another screen is shown.
+    private func keepCurrent(_ label: NSTextField, _ text: @escaping @MainActor () -> String?) {
+        // Common modes, so it keeps up while a menu or alert is open.
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak label] _ in
+            MainActor.assumeIsolated {
+                guard let label, let text = text(), label.stringValue != text else { return }
+                label.stringValue = text
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        clockTimer = timer
     }
 
     private var timeText: String { now().formatted(date: .omitted, time: .shortened) }
@@ -168,10 +172,10 @@ final class LockCard: NSView, NSTextFieldDelegate {
         return (stack, nil)
     }
 
-    private func answer(_ result: ArbitrationResult) -> (NSStackView, NSView?) {
+    private func answer(_ result: ArbitrationResult, retrying earlier: ArbitrationResult?) -> (NSStackView, NSView?) {
         let remind = Theme.textButton("Remind me tomorrow") { [weak self] in self?.actions.remind() }
         let again = Theme.textButton(result.isUnavailable ? "Try again" : "Ask again") { [weak self] in
-            self?.actions.show(result.isUnavailable ? .ask : .reply(result))
+            self?.actions.show(result.isUnavailable ? earlier.map { .reply($0) } ?? .ask : .reply(result))
         }
         let canAskAgain = result.isUnavailable || (result.round < 2 && (!result.isApproved || result.isCounterOffer))
         let main = result.isApproved
@@ -184,7 +188,7 @@ final class LockCard: NSView, NSTextFieldDelegate {
     /// One more try. The question depends on what the answer was.
     private func reply(_ result: ArbitrationResult) -> (NSStackView, NSView?) {
         let title = result.isApproved ? "Why do you need \(request?.requestedMinutes ?? 20) minutes?" : "Why does it have to be tonight?"
-        let answer = field("", label: title)
+        let answer = field(request?.appeal ?? "", label: title)
         let send = { [weak self] in
             guard let self else { return }
             guard !answer.trimmed.isEmpty else { return self.focus(answer) }
@@ -221,6 +225,7 @@ final class LockCard: NSView, NSTextFieldDelegate {
             guard let self else { return }
             preview.stringValue = self.message(reason: reason.trimmed)
         }
+        keepCurrent(preview) { [weak self] in self?.message(reason: reason.trimmed) }
         let bubble = NSView()
         bubble.wantsLayer = true
         bubble.layer?.backgroundColor = Theme.field.cgColor

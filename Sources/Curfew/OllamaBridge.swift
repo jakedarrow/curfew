@@ -103,7 +103,6 @@ public final class OllamaBridge: @unchecked Sendable {
         task: String,
         consequence: String,
         requestedMinutes: Int,
-        concession: String? = nil,
         appealReason: String? = nil,
         round: Int = 1,
         activeAppName: String? = nil
@@ -125,8 +124,9 @@ public final class OllamaBridge: @unchecked Sendable {
             appName = await MainActor.run { AppTracker.shared.activeAppName }
         }
         
-        // 1. Build or record turn into tonight's continuous session ledger
+        // 1. Build this turn. It joins tonight's ledger only once the model has answered it.
         let ledger = SessionLedgerManager.shared
+        var userTurn: SessionTurn?
         
         if round == 1 {
             let contextPayload = """
@@ -135,16 +135,14 @@ public final class OllamaBridge: @unchecked Sendable {
             \(tomorrowSchedule.promptDescription)
             \(sleepMetrics.promptDescription)
             """
-            ledger.recordUserRequest(
+            userTurn = SessionLedgerManager.requestTurn(
                 task: task,
                 consequence: consequence,
                 requestedMinutes: requestedMinutes,
                 contextInfo: contextPayload
             )
         } else if let appealText = appealReason, !appealText.isEmpty {
-            ledger.recordUserAppeal(appealReason: appealText, requestedMinutes: requestedMinutes)
-        } else if let concessionText = concession, !concessionText.isEmpty {
-            ledger.recordUserConcession(concession: concessionText)
+            userTurn = SessionLedgerManager.answerTurn(appealText)
         }
         
         // 2. Assemble native multi-turn message array
@@ -152,6 +150,7 @@ public final class OllamaBridge: @unchecked Sendable {
             ["role": "system", "content": OllamaBridge.staticSystemPrompt]
         ]
         messages.append(contentsOf: ledger.getMessagesForOllama())
+        if let userTurn { messages.append(["role": userTurn.role, "content": userTurn.content]) }
         
         // 3. Build Ollama API Payload with keep_alive to keep model warm in VRAM
         let payload: [String: Any] = [
@@ -166,7 +165,7 @@ public final class OllamaBridge: @unchecked Sendable {
             ]
         ]
         
-        let jsonData = try JSONSerialization.data(withJSONObject: payload)
+        let jsonData = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -211,9 +210,14 @@ public final class OllamaBridge: @unchecked Sendable {
         
         let decision = try JSONDecoder().decode(OllamaDecisionResponse.self, from: contentData)
         
-        // 4. Record assistant's decision in tonight's ledger
+        // 4. Record the turn and the decision in tonight's ledger
         let validDecision = ["approved", "counter_offer"].contains(decision.decision.lowercased())
-        ledger.recordAssistantResponse(rawJsonContent: cleanedJson, grantedMinutes: validDecision ? max(0, min(30, requestedMinutes, decision.granted_minutes)) : 0)
+        ledger.recordReview(
+            userTurn: userTurn,
+            newTask: round == 1 ? task : nil,
+            rawJsonContent: cleanedJson,
+            grantedMinutes: validDecision ? max(0, min(30, requestedMinutes, decision.granted_minutes)) : 0
+        )
         
         return decision
     }
@@ -344,7 +348,7 @@ public final class OllamaBridge: @unchecked Sendable {
             ]
         ]
         
-        let jsonData = try JSONSerialization.data(withJSONObject: payload)
+        let jsonData = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

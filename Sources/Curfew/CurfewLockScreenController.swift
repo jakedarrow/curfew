@@ -84,6 +84,8 @@ public final class CurfewLockScreenController: NSObject {
     private var conversation: CurfewConversation?
     /// Changes with every lock and every question, so an answer that arrives late is ignored.
     private var review = UUID()
+    /// Reminders asked for during this lock, by task and consequence: false while saving, true once saved.
+    private var reminders: [[String]: Bool] = [:]
 
     // Test Mode Auto-Dismiss Timer (runs on RunLoop .common mode; nil = untimed)
     private var testModeTimer: Timer?
@@ -359,6 +361,7 @@ public final class CurfewLockScreenController: NSObject {
         screen = .home
         conversation = nil
         review = UUID()
+        reminders = [:]
     }
 
     private func show(_ next: LockCard.Screen) {
@@ -392,12 +395,12 @@ public final class CurfewLockScreenController: NSObject {
     }
 
     private func reply(_ text: String) {
+        guard case .reply(let earlier) = screen else { return }
         conversation?.appeal = text
-        conversation?.decision = nil
-        startReview(round: 2)
+        startReview(round: 2, answering: earlier)
     }
 
-    private func startReview(round: Int) {
+    private func startReview(round: Int, answering earlier: ArbitrationResult? = nil) {
         guard let request = conversation else { return }
         let id = UUID()
         review = id
@@ -411,9 +414,8 @@ public final class CurfewLockScreenController: NSObject {
                 round: round
             )
             guard let self, self.review == id else { return }
-            if result.isUnavailable {
-                self.conversation?.decision = nil
-            } else if result.isCounterOffer {
+            if result.isUnavailable { return self.show(.answer(result, retrying: earlier)) }
+            if result.isCounterOffer {
                 self.conversation?.decision = .offered(minutes: result.grantedMinutes)
             } else if result.isApproved {
                 self.conversation?.decision = .approved(minutes: result.grantedMinutes)
@@ -431,9 +433,18 @@ public final class CurfewLockScreenController: NSObject {
 
     private func remind() {
         guard let request = conversation else { return }
+        let key = [request.task, request.consequence]
+        if let saved = reminders[key] {
+            if saved { show(.reminder(saved: true)) }
+            return
+        }
+        reminders[key] = false
+        let id = review
         RemindersBridge.shared.createSmartNoReminder(taskTitle: request.task, notes: request.consequence) { saved in
             Task { @MainActor [weak self] in
-                guard let self, case .answer = self.screen else { return }
+                guard let self else { return }
+                self.reminders[key] = saved ? true : nil
+                guard self.review == id, case .answer = self.screen else { return }
                 self.show(.reminder(saved: saved))
             }
         }

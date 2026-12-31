@@ -62,7 +62,6 @@ public final class IntentArbitrator: @unchecked Sendable {
         task: String,
         consequence: String,
         requestedMinutes: Int,
-        concession: String? = nil,
         appealReason: String? = nil,
         round: Int = 1,
         activeAppName: String? = nil,
@@ -90,7 +89,6 @@ public final class IntentArbitrator: @unchecked Sendable {
                 task: task,
                 consequence: consequence,
                 requestedMinutes: requestedMinutes,
-                concession: concession,
                 appealReason: appealReason,
                 round: round,
                 activeAppName: activeAppName

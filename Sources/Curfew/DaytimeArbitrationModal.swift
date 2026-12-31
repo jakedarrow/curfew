@@ -10,17 +10,19 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate, NSTextFi
     private var window: KeyableLockWindow?
     private var domain = ""
     private var reason: String?
+    private var readError: String?
     /// Set when the request is for one more open rather than more time.
     private var openKey: String?
     private var generation = UUID()
     private var taskField: BoxedField?
     private var minutesControl: KeyboardNavigableSegmentedControl?
 
-    /// `reason` says why the site or app is blocked; nil means it isn't.
-    public func present(for domain: String, reason: String?, openKey: String? = nil) {
+    /// `reason` says why the site or app is blocked; nil means it isn't. `readError` says why Curfew can't see the browser.
+    public func present(for domain: String, reason: String?, readError: String? = nil, openKey: String? = nil) {
         close()
         self.domain = domain
         self.reason = reason
+        self.readError = readError
         self.openKey = openKey
         let win = KeyableLockWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width + 56, height: 300), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = "Curfew"
@@ -47,7 +49,7 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate, NSTextFi
         let close = Theme.textButton("Close") { [weak self] in self?.close() }
 
         var views: [NSView] = [Theme.label(reason == nil ? "More time on \(domain)" : "\(domain) is paused", size: 24, weight: .semibold, width: Self.width)]
-        if let line = answer ?? reason { views.append(Theme.label(line, size: 15, color: Theme.secondaryText, width: Self.width)) }
+        if let line = answer ?? reason ?? readError { views.append(Theme.label(line, size: 15, color: Theme.secondaryText, width: Self.width)) }
 
         guard left > 0 else {
             if answer == nil { views.append(Theme.label("You can ask again tomorrow.", size: 15, color: Theme.secondaryText, width: Self.width)) }

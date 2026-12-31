@@ -12,7 +12,6 @@ public struct CurfewConversation: Sendable {
     public let consequence: String
     public let requestedMinutes: Int
     public var appeal: String?
-    public var concession: String?
     public var decision: Decision?
 
     public init(task: String, consequence: String, requestedMinutes: Int) {
@@ -45,7 +44,7 @@ public struct CurfewConversation: Sendable {
     public static func summary(of conversation: CurfewConversation?, typed: String = "") -> String {
         [
             conversation?.request,
-            quote([typed, conversation?.consequence, conversation?.appeal, conversation?.concession]),
+            quote([typed, conversation?.consequence, conversation?.appeal]),
         ].compactMap { $0 }.joined(separator: " ")
     }
 

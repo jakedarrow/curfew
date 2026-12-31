@@ -62,7 +62,25 @@ struct LockCardChecks {
         show(.reply(offer)); enter(); check(log.isEmpty, "An empty answer isn't sent")
         type("Two forms"); enter(); check(log == ["reply Two forms"], "Return sends the answer")
 
+        let down = ArbitrationResult(isApproved: false, grantedMinutes: 0, grantedSeconds: 0, decisionSummary: "Couldn't check your request", reasoning: "No answer.", taskTitle: "Pay bill", isDivertedToReminders: false, round: 2, isUnavailable: true)
+        var shown: LockCard.Screen?
+        card.actions.show = { shown = $0 }
+        show(.answer(down)); tab(); enter()
+        if case .ask = shown {} else { check(false, "Trying a request again goes back to the request") }
+        show(.answer(down, retrying: offer)); tab(); enter()
+        if case .reply(let earlier) = shown { check(earlier.grantedMinutes == 10, "Trying an answer again keeps the offer") } else { check(false, "Trying an answer again goes back to the answer") }
+        card.request = CurfewConversation(task: "Pay bill", consequence: "Late fee", requestedMinutes: 20)
+        card.request?.appeal = "Two forms"
+        show(.reply(offer)); enter(); check(log == ["reply Two forms"], "The typed answer is still there")
+        card.request = nil
+
         card.emergencyMode = .testOnly
+        card.now = { Calendar.current.date(bySettingHour: 22, minute: 42, second: 0, of: Date())! }
+        show(.emergency); type("Flood")
+        card.now = { Calendar.current.date(bySettingHour: 22, minute: 44, second: 0, of: Date())! }
+        RunLoop.main.run(until: Date() + 1.2)
+        check(labels().contains(EmergencySMSBridge.currentMessage(reason: "Flood", conversation: nil, at: card.now())), "The text's time stays current")
+        card.now = { Date() }
         show(.emergency); type("Flood"); enter()
         check(log.isEmpty, "A test with no test number sends nothing")
         check(labels().contains { $0.contains("Flood") && $0.hasPrefix("Hi") }, "The text shows the reason as it's typed")
@@ -70,6 +88,15 @@ struct LockCardChecks {
         show(.emergency); check(log.isEmpty && focus == "field", "Opening the emergency screen sends nothing")
         type("Flood"); tab(); check(focus == "Send and unlock", "Tab reaches the send button")
         enter(); check(log == ["emergency Flood"], "The reason is passed on")
+
+        let website = DaytimeArbitrationModal.shared
+        website.present(for: "youtube.com", reason: nil, readError: "Can't read Safari.")
+        var words = labels(in: website.contentView!)
+        check(words.contains("More time on youtube.com") && words.contains("Can't read Safari."), "A browser problem isn't called a pause")
+        website.present(for: "youtube.com", reason: "Back in 3 minutes.", readError: "Can't read Safari.")
+        words = labels(in: website.contentView!)
+        check(words.contains("youtube.com is paused") && words.contains("Back in 3 minutes."), "A browser problem doesn't hide why a site is paused")
+        website.close()
         print("PASS: \(passed) lock screen checks")
     }
 }

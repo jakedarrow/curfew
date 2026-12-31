@@ -128,12 +128,12 @@ swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPol
 
 The **Test** menu shows the lock screen without locking you out. Esc ends the test. Tests never text your emergency contact.
 
-To take a picture of every screen, and to check the keyboard, using made-up data:
+To take a picture of every screen, and to check the keyboard and retries, using made-up data:
 
 ```bash
 mkdir -p /tmp/curfew-home/.config/curfew /tmp/curfew-pictures
 echo '{"girlfriendContact":"(555) 010-0123"}' > /tmp/curfew-home/.config/curfew/config.json
-for t in ScreenPictures LockCardChecks; do
+for t in ScreenPictures LockCardChecks ReviewRetryChecks; do
   swiftc -parse-as-library $(ls Sources/Curfew/*.swift | grep -v main.swift) Tests/$t.swift -o /tmp/curfew-$t \
     && CFFIXED_USER_HOME=/tmp/curfew-home /tmp/curfew-$t /tmp/curfew-pictures
 done

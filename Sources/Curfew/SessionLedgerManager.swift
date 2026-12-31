@@ -38,7 +38,7 @@ public struct TonightLedger: Codable, Sendable {
 
 /// Manages tonight's persistent multi-turn conversational session ledger (`~/.config/curfew/session_ledger.json`).
 /// Automatically resets at Curfew's end hour (5:00 AM) each day, giving the LLaMA model
-/// an unbroken memory of all requests, counter-offers, concessions, and completed work tonight.
+/// an unbroken memory of all requests, counter-offers, answers, and completed work tonight.
 public final class SessionLedgerManager: @unchecked Sendable {
     public static let shared = SessionLedgerManager()
     
@@ -102,77 +102,47 @@ public final class SessionLedgerManager: @unchecked Sendable {
         return ledger.turns.map { ["role": $0.role, "content": $0.content] }
     }
     
-    /// Records a user request into tonight's ledger
-    public func recordUserRequest(
+    /// A new request, as the model reads it
+    static func requestTurn(
         task: String,
         consequence: String,
         requestedMinutes: Int,
         contextInfo: String
-    ) {
-        lock.lock()
-        defer { lock.unlock() }
-        checkNightRolloverLocked()
-        
-        ledger.requestsCount += 1
-        ledger.lastTaskTitle = task
-        
+    ) -> SessionTurn {
         let timeStr = SessionTurn.currentTimestamp()
-        let messageText = """
+        return SessionTurn(role: "user", content: """
         [\(timeStr)] Late-Night Extension Request:
         - Task: \(task)
         - Consequence if delayed: \(consequence)
         - Requested: \(requestedMinutes) minutes
         \(contextInfo)
-        """
-        
-        ledger.turns.append(SessionTurn(role: "user", content: messageText, timestamp: timeStr))
-        saveLocked()
+        """, timestamp: timeStr)
     }
     
-    /// Records the assistant's structured decision response into tonight's ledger
-    public func recordAssistantResponse(rawJsonContent: String, grantedMinutes: Int) {
+    /// The user's one answer back to a decision, as the model reads it
+    static func answerTurn(_ answer: String) -> SessionTurn {
+        let timeStr = SessionTurn.currentTimestamp()
+        return SessionTurn(role: "user", content: """
+        [\(timeStr)] Answer to your decision:
+        "\(answer)"
+        """, timestamp: timeStr)
+    }
+    
+    /// Records what the user said together with the model's decision. `newTask` is set when it's a new request.
+    func recordReview(userTurn: SessionTurn?, newTask: String?, rawJsonContent: String, grantedMinutes: Int) {
         lock.lock()
         defer { lock.unlock() }
         checkNightRolloverLocked()
         
+        if let newTask {
+            ledger.requestsCount += 1
+            ledger.lastTaskTitle = newTask
+        }
         if grantedMinutes > 0 {
             ledger.totalGrantedMinutes += grantedMinutes
         }
-        
-        let timeStr = SessionTurn.currentTimestamp()
-        ledger.turns.append(SessionTurn(role: "assistant", content: rawJsonContent, timestamp: timeStr))
-        saveLocked()
-    }
-    
-    /// Records a user appeal for original duration in Round 2 of negotiation
-    public func recordUserAppeal(appealReason: String, requestedMinutes: Int) {
-        lock.lock()
-        defer { lock.unlock() }
-        checkNightRolloverLocked()
-        
-        let timeStr = SessionTurn.currentTimestamp()
-        let messageText = """
-        [\(timeStr)] Appeal for Original Duration (\(requestedMinutes)m) (Round 2):
-        "\(appealReason)"
-        """
-        
-        ledger.turns.append(SessionTurn(role: "user", content: messageText, timestamp: timeStr))
-        saveLocked()
-    }
-    
-    /// Records a user concession in Round 2 of negotiation
-    public func recordUserConcession(concession: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        checkNightRolloverLocked()
-        
-        let timeStr = SessionTurn.currentTimestamp()
-        let messageText = """
-        [\(timeStr)] Scope Concession (Round 2):
-        "\(concession)"
-        """
-        
-        ledger.turns.append(SessionTurn(role: "user", content: messageText, timestamp: timeStr))
+        if let userTurn { ledger.turns.append(userTurn) }
+        ledger.turns.append(SessionTurn(role: "assistant", content: rawJsonContent))
         saveLocked()
     }
     

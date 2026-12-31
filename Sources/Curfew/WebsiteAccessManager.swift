@@ -206,7 +206,7 @@ public final class WebsiteAccessManager {
         }
         let domain = blockedTarget?.domain ?? AppTracker.shared.currentDistractionDomain ?? "youtube.com"
         policy.refresh(now: Date())
-        DaytimeArbitrationModal.shared.present(for: domain, reason: BrowserMonitor.shared.lastReadError ?? policy.blockReason(for: domain, now: Date(), curfew: isCurfew))
+        DaytimeArbitrationModal.shared.present(for: domain, reason: policy.blockReason(for: domain, now: Date(), curfew: isCurfew), readError: BrowserMonitor.shared.lastReadError)
     }
 
     public func request(domain: String, task: String, minutes: Int) async -> ArbitrationResult {
