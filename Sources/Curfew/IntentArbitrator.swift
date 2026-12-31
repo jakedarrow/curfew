@@ -11,6 +11,8 @@ public struct ArbitrationResult: Sendable {
     public let isCounterOffer: Bool
     public let suggestedScope: String
     public let round: Int
+    /// The model didn't answer, so nothing was decided.
+    public let isUnavailable: Bool
     
     public init(
         isApproved: Bool,
@@ -22,7 +24,8 @@ public struct ArbitrationResult: Sendable {
         isDivertedToReminders: Bool,
         isCounterOffer: Bool = false,
         suggestedScope: String = "",
-        round: Int = 1
+        round: Int = 1,
+        isUnavailable: Bool = false
     ) {
         self.isApproved = isApproved
         self.grantedMinutes = grantedMinutes
@@ -34,6 +37,7 @@ public struct ArbitrationResult: Sendable {
         self.isCounterOffer = isCounterOffer
         self.suggestedScope = suggestedScope
         self.round = round
+        self.isUnavailable = isUnavailable
     }
 }
 
@@ -58,7 +62,6 @@ public final class IntentArbitrator: @unchecked Sendable {
         task: String,
         consequence: String,
         requestedMinutes: Int,
-        concession: String? = nil,
         appealReason: String? = nil,
         round: Int = 1,
         activeAppName: String? = nil,
@@ -71,8 +74,8 @@ public final class IntentArbitrator: @unchecked Sendable {
                 isApproved: false,
                 grantedMinutes: 0,
                 grantedSeconds: 0,
-                decisionSummary: "Request Denied",
-                reasoning: "Curfew is a recovery guardian, not a crisis center. This request does not appear to be an authentic, verifiable real-world life or work deliverable. Time to get some sleep.",
+                decisionSummary: "Not tonight",
+                reasoning: "That doesn't sound like something you need your Mac for tonight.",
                 taskTitle: task,
                 isDivertedToReminders: false,
                 isCounterOffer: false,
@@ -86,7 +89,6 @@ public final class IntentArbitrator: @unchecked Sendable {
                 task: task,
                 consequence: consequence,
                 requestedMinutes: requestedMinutes,
-                concession: concession,
                 appealReason: appealReason,
                 round: round,
                 activeAppName: activeAppName
@@ -105,13 +107,11 @@ public final class IntentArbitrator: @unchecked Sendable {
             
             if isApproved {
                 let grantedMins = max(1, min(30, requestedMinutes, rawGranted))
-                let summary = isCounter ? "AI Counter-Offer: \(grantedMins)m" : "Approved: \(grantedMins)m window"
-                
                 return ArbitrationResult(
                     isApproved: true,
                     grantedMinutes: grantedMins,
                     grantedSeconds: grantedMins * 60,
-                    decisionSummary: summary,
+                    decisionSummary: "You can have \(grantedMins) minute\(grantedMins == 1 ? "" : "s")",
                     reasoning: aiResponse.reasoning,
                     taskTitle: title,
                     isDivertedToReminders: false,
@@ -120,13 +120,11 @@ public final class IntentArbitrator: @unchecked Sendable {
                     round: round
                 )
             } else {
-                let summary = "Request Denied"
-                
                 return ArbitrationResult(
                     isApproved: false,
                     grantedMinutes: 0,
                     grantedSeconds: 0,
-                    decisionSummary: summary,
+                    decisionSummary: "Not tonight",
                     reasoning: aiResponse.reasoning,
                     taskTitle: title,
                     isDivertedToReminders: false,
@@ -138,9 +136,9 @@ public final class IntentArbitrator: @unchecked Sendable {
         } catch {
             return ArbitrationResult(
                 isApproved: false, grantedMinutes: 0, grantedSeconds: 0,
-                decisionSummary: "Curfew remains active",
-                reasoning: "The local reviewer is unavailable. Your bedtime boundary stays in place. The existing emergency controls remain available if needed.",
-                taskTitle: task, isDivertedToReminders: false, round: round
+                decisionSummary: "Couldn't check your request",
+                reasoning: "The AI model on this Mac didn't answer.",
+                taskTitle: task, isDivertedToReminders: false, round: round, isUnavailable: true
             )
         }
     }
@@ -151,7 +149,7 @@ public final class IntentArbitrator: @unchecked Sendable {
             let response = try await OllamaBridge.shared.evaluateDaytimeFocusIntent(domain: domain, task: task, requestedMinutes: min(5, max(1, requestedMinutes)), lastActiveApp: lastActiveApp)
             return Self.validatedDaytimeDecision(response, requestedMinutes: requestedMinutes, task: task)
         } catch {
-            return ArbitrationResult(isApproved: false, grantedMinutes: 0, grantedSeconds: 0, decisionSummary: "Website paused", reasoning: "The local reviewer is unavailable. Your browsing limits stay in place; try again later or take an off-screen break.", taskTitle: task, isDivertedToReminders: false)
+            return ArbitrationResult(isApproved: false, grantedMinutes: 0, grantedSeconds: 0, decisionSummary: "Not now", reasoning: "The AI model on this Mac didn't answer. Try again in a minute.", taskTitle: task, isDivertedToReminders: false)
         }
     }
 
@@ -167,7 +165,7 @@ public final class IntentArbitrator: @unchecked Sendable {
         let approved = minutes > 0
         let counter = approved && (decision == "counter_offer" || minutes < requestedMinutes)
         return ArbitrationResult(isApproved: approved, grantedMinutes: minutes, grantedSeconds: minutes * 60,
-            decisionSummary: approved ? "Task access: \(minutes)m" : "Website paused",
+            decisionSummary: approved ? "\(minutes) more minute\(minutes == 1 ? "" : "s")" : "Not now",
             reasoning: String(response.reasoning.prefix(500)), taskTitle: String((response.task_title ?? task).prefix(100)),
             isDivertedToReminders: false, isCounterOffer: counter, suggestedScope: String((response.suggested_scope ?? task).prefix(200)))
     }

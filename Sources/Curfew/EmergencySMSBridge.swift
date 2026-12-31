@@ -12,7 +12,6 @@ public struct CurfewConversation: Sendable {
     public let consequence: String
     public let requestedMinutes: Int
     public var appeal: String?
-    public var concession: String?
     public var decision: Decision?
 
     public init(task: String, consequence: String, requestedMinutes: Int) {
@@ -41,11 +40,11 @@ public struct CurfewConversation: Sendable {
         return sentences.isEmpty ? nil : "He told me: \"\(sentences.joined(separator: " "))\""
     }
 
-    /// The part of the text that comes from the conversation; `typed` is anything added on the override card.
+    /// The part of the text that comes from the conversation; `typed` is anything added on the emergency screen.
     public static func summary(of conversation: CurfewConversation?, typed: String = "") -> String {
         [
             conversation?.request,
-            quote([typed, conversation?.consequence, conversation?.appeal, conversation?.concession]),
+            quote([typed, conversation?.consequence, conversation?.appeal]),
         ].compactMap { $0 }.joined(separator: " ")
     }
 
@@ -59,7 +58,7 @@ public final class EmergencySMSBridge: @unchecked Sendable {
     
     private init() {}
     
-    /// Builds the text for the contact. The curfew conversation supplies the reason, plus anything typed on the override card.
+    /// Builds the text for the contact. The curfew conversation supplies the reason, plus anything typed on the emergency screen.
     /// It never says whether this is a real emergency, because the app can't know.
     public static func buildMessage(reason: String, conversation: CurfewConversation?, timeStr: String) -> String {
         let details = CurfewConversation.summary(of: conversation, typed: reason)
@@ -67,9 +66,9 @@ public final class EmergencySMSBridge: @unchecked Sendable {
             + (details.isEmpty ? "He didn't say why." : details)
     }
 
-    /// The message as it would be sent right now.
-    public static func currentMessage(reason: String, conversation: CurfewConversation?) -> String {
-        let timeStr = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
+    /// The message as it would be sent at `date`.
+    public static func currentMessage(reason: String, conversation: CurfewConversation?, at date: Date = Date()) -> String {
+        let timeStr = DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
         return buildMessage(reason: reason, conversation: conversation, timeStr: timeStr)
     }
 

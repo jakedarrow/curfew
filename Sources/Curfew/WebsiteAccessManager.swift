@@ -26,9 +26,8 @@ public final class WebsiteAccessManager {
 
     private static let pausePage = """
     <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Curfew · Take a break</title><style>html{color-scheme:dark;background:#151329;color:#fff;font:18px system-ui}body{max-width:560px;margin:16vh auto;padding:32px;line-height:1.6}h1{font-size:32px}p{color:#c5c2da}</style>
-    <h1>Time to step away.</h1><p>This website is paused by Curfew. Your other tabs and apps are available.</p>
-    <p>Stand up, stretch, take a walk, or make some tea. For a specific task, use Curfew's website request window or the menu bar's Website Limits item.</p>
+    <title>Paused</title><style>html{color-scheme:dark;background:#0a0d17;color:#fff;font:18px system-ui}body{max-width:480px;margin:30vh auto 0;padding:0 32px;line-height:1.5}h1{font-size:30px;font-weight:600;margin:0 0 8px}p{color:#b8b8b8;margin:0}</style>
+    <h1>This site is paused</h1><p>To ask for more time, choose Ask for a Website in Curfew's menu.</p>
     </html>
     """
 
@@ -159,7 +158,7 @@ public final class WebsiteAccessManager {
         } else {
             useOpen(siteKey, now: now)
             let summary = siteKey.flatMap { key in limits.limit(for: key).map { opens.summary(for: key, limit: $0) } }
-            FloatingHUDController.shared.showWebsiteQuota(domain: domain, secondsRemaining: policy.remainingSeconds(for: domain, now: now), isException: policy.hasException(for: domain, now: now), opens: summary)
+            FloatingHUDController.shared.showWebsiteQuota(domain: domain, secondsRemaining: policy.remainingSeconds(for: domain, now: now), opens: summary)
         }
     }
 
@@ -207,27 +206,27 @@ public final class WebsiteAccessManager {
         }
         let domain = blockedTarget?.domain ?? AppTracker.shared.currentDistractionDomain ?? "youtube.com"
         policy.refresh(now: Date())
-        DaytimeArbitrationModal.shared.present(for: domain, reason: BrowserMonitor.shared.lastReadError ?? policy.blockReason(for: domain, now: Date(), curfew: isCurfew) ?? "Need a specific task after your browsing session? You can request a short exception here.")
+        DaytimeArbitrationModal.shared.present(for: domain, reason: policy.blockReason(for: domain, now: Date(), curfew: isCurfew), readError: BrowserMonitor.shared.lastReadError)
     }
 
     public func request(domain: String, task: String, minutes: Int) async -> ArbitrationResult {
         let now = Date()
         policy.refresh(now: now)
-        guard pendingRequest == nil else { return deny("A request is already being reviewed.", task: task) }
+        guard pendingRequest == nil else { return deny("Your last request is still being checked.", task: task) }
         guard policy.beginRequest(now: now, curfew: isCurfew) else {
-            return deny(policy.requestBlockReason(now: now, curfew: isCurfew) ?? "Request unavailable.", task: task)
+            return deny(policy.requestBlockReason(now: now, curfew: isCurfew) ?? "You can't ask right now.", task: task)
         }
         let id = UUID()
         pendingRequest = id
         save() // Attempts are durable even when the model fails or the app restarts.
         let result = await IntentArbitrator.shared.evaluateDaytime(domain: domain, task: task, requestedMinutes: min(5, max(1, minutes)), lastActiveApp: AppTracker.shared.lastProductiveAppName)
-        guard pendingRequest == id else { return deny("Request cancelled. No access was granted.", task: task) }
+        guard pendingRequest == id else { return deny("The request was canceled.", task: task) }
         pendingRequest = nil
         policy.refresh(now: Date())
         if result.isApproved {
             guard policy.grant(domain: domain, seconds: result.grantedSeconds, scope: result.suggestedScope, now: Date(), curfew: isCurfew) else {
                 save()
-                return deny("This exception is no longer available. Bedtime and daily limits still apply.", task: task)
+                return deny("You can't have extra time right now.", task: task)
             }
             // The exception would be useless if the site's opens had also run out.
             let siteKey = limits.siteKey(for: "https://\(domain)")
@@ -243,28 +242,28 @@ public final class WebsiteAccessManager {
         let now = Date()
         policy.refresh(now: now)
         opens.refresh(now: now)
-        guard pendingRequest == nil else { return deny("A request is already being reviewed.", task: task) }
+        guard pendingRequest == nil else { return deny("Your last request is still being checked.", task: task) }
         guard let limit = limits.limit(for: key), openBlockReason(key, now: now) != nil else {
-            return deny("\(name) still has opens left. Close this and open it.", task: task)
+            return deny("You still have opens left for \(name).", task: task)
         }
         guard policy.beginRequest(now: now, curfew: isCurfew) else {
-            return deny(policy.requestBlockReason(now: now, curfew: isCurfew) ?? "Request unavailable.", task: task)
+            return deny(policy.requestBlockReason(now: now, curfew: isCurfew) ?? "You can't ask right now.", task: task)
         }
         let id = UUID()
         pendingRequest = id
         save()
         let verdict = await IntentArbitrator.shared.evaluateExtraOpen(
             request: OpenRequest(app: name, task: task, used: opens.records[key]?.used ?? 0, limit: limit))
-        guard pendingRequest == id else { return deny("Request cancelled. No access was granted.", task: task) }
+        guard pendingRequest == id else { return deny("The request was canceled.", task: task) }
         pendingRequest = nil
         policy.refresh(now: Date())
         opens.refresh(now: Date())
         guard let verdict else {
-            return deny("The local reviewer is unavailable. Your open limit stays in place; try again later.", task: task)
+            return deny("The AI model on this Mac didn't answer. Try again in a minute.", task: task)
         }
         guard verdict.approved else { return deny(verdict.reasoning, task: task) }
         guard policy.countOpenApproval(now: Date(), curfew: isCurfew) else {
-            return deny("No more approvals are available. Bedtime and daily limits still apply.", task: task)
+            return deny("You can't have another open right now.", task: task)
         }
         opens.grantExtraOpen(key)
         save()
@@ -288,6 +287,6 @@ public final class WebsiteAccessManager {
     }
 
     private func deny(_ message: String, task: String) -> ArbitrationResult {
-        ArbitrationResult(isApproved: false, grantedMinutes: 0, grantedSeconds: 0, decisionSummary: "Website paused", reasoning: message, taskTitle: task, isDivertedToReminders: false)
+        ArbitrationResult(isApproved: false, grantedMinutes: 0, grantedSeconds: 0, decisionSummary: "Not now", reasoning: message, taskTitle: task, isDivertedToReminders: false)
     }
 }

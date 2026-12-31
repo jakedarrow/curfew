@@ -18,7 +18,7 @@ struct ClockSpaceChecks {
             CGSCopySpacesForWindows(c, 7, [FloatingHUDController.shared.windowNumber!] as CFArray) as? [Int] ?? []
         }
         func show() {
-            FloatingHUDController.shared.showWebsiteQuota(domain: "youtube.com", secondsRemaining: 200, isException: false)
+            FloatingHUDController.shared.showWebsiteQuota(domain: "youtube.com", secondsRemaining: 200)
             RunLoop.main.run(until: Date() + 0.7)
         }
         func check(_ ok: Bool, _ name: String) {

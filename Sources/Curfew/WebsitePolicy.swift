@@ -110,15 +110,15 @@ public struct WebsitePolicy: Codable, Sendable {
     }
 
     public func blockReason(for domain: String, now: Date, curfew: Bool) -> String? {
-        if curfew { return "Bedtime curfew is active. Website exceptions cannot extend bedtime." }
+        if curfew { return "It's past bedtime." }
         if hasException(for: domain, now: now) { return nil }
         // An exception never opens another monitored site, even if regular budget remains.
-        if (exceptionUntil ?? .distantPast) > now { return "Your task exception is only for \(exceptionDomain ?? "another site")." }
+        if (exceptionUntil ?? .distantPast) > now { return "Your extra time is only for \(exceptionDomain ?? "another site")." }
         if let until = cooldownUntil, until > now {
             let minutes = Int(ceil(until.timeIntervalSince(now) / 60))
-            return "Take an off-screen break. Browsing is available again in \(minutes) minute\(minutes == 1 ? "" : "s")."
+            return "You can browse again in \(minutes) minute\(minutes == 1 ? "" : "s")."
         }
-        if spentSeconds >= Self.dailySeconds { return "Your shared 20-minute allowance is used for today." }
+        if spentSeconds >= Self.dailySeconds { return "You've used today's 20 minutes of browsing." }
         let needed = isVisitActive(now: now) ? 1 : Self.minimumChargeSeconds
         if availableSeconds(now: now) < needed {
             // A partly refilled balance resumes from refilledThrough; a fresh refill waits out the visit gap.
@@ -126,7 +126,7 @@ public struct WebsitePolicy: Codable, Sendable {
             let shortfall = Self.minimumChargeSeconds - balanceSeconds
             let ready = start.addingTimeInterval(TimeInterval(shortfall * Self.refillRatio))
             let minutes = max(1, Int(ceil(ready.timeIntervalSince(now) / 60)))
-            return "Your browsing balance is refilling. You can open a site again in \(minutes) minute\(minutes == 1 ? "" : "s")."
+            return "You can browse again in \(minutes) minute\(minutes == 1 ? "" : "s")."
         }
         return nil
     }
@@ -167,11 +167,11 @@ public struct WebsitePolicy: Codable, Sendable {
     }
 
     public func requestBlockReason(now: Date, curfew: Bool) -> String? {
-        if curfew { return "Website exceptions are unavailable during bedtime curfew." }
-        if (exceptionUntil ?? .distantPast) > now { return "Finish your existing task exception first." }
-        if exceptionCount >= Self.maxExceptionsPerDay { return "Today's two task exceptions are used. Come back tomorrow." }
-        if attemptCount >= Self.maxAttemptsPerDay { return "Today's three requests are used. Come back tomorrow." }
-        if let last = lastAttempt, now.timeIntervalSince(last) < 60 { return "Wait a minute before making another request." }
+        if curfew { return "It's past bedtime." }
+        if (exceptionUntil ?? .distantPast) > now { return "You already have extra time on \(exceptionDomain ?? "another site")." }
+        if exceptionCount >= Self.maxExceptionsPerDay { return "You've had extra time twice today. You can ask again tomorrow." }
+        if attemptCount >= Self.maxAttemptsPerDay { return "You've asked three times today. You can ask again tomorrow." }
+        if let last = lastAttempt, now.timeIntervalSince(last) < 60 { return "Wait a minute before asking again." }
         return nil
     }
 
