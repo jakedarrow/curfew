@@ -8,7 +8,7 @@ its status or change its state.
 | `GET /api/status` | Reads the active app, session name and screen-time minutes |
 | `POST /api/focus` | Sets focus mode and the session name, which can turn the bedtime lock off |
 | `POST /api/watch-event` | Sets today's displayed minutes; it doesn't affect any limit |
-| `POST /api/arbitrate` | Asks the local AI model about a request and records it in tonight's history |
+| `POST /api/arbitrate` | Asks the local AI model about a request, and records it in tonight's history if the model answers |
 
 ## Protection
 

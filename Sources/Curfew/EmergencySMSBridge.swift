@@ -40,7 +40,7 @@ public struct CurfewConversation: Sendable {
         return sentences.isEmpty ? nil : "He told me: \"\(sentences.joined(separator: " "))\""
     }
 
-    /// The part of the text that comes from the conversation; `typed` is anything added on the override card.
+    /// The part of the text that comes from the conversation; `typed` is anything added on the emergency screen.
     public static func summary(of conversation: CurfewConversation?, typed: String = "") -> String {
         [
             conversation?.request,
@@ -58,7 +58,7 @@ public final class EmergencySMSBridge: @unchecked Sendable {
     
     private init() {}
     
-    /// Builds the text for the contact. The curfew conversation supplies the reason, plus anything typed on the override card.
+    /// Builds the text for the contact. The curfew conversation supplies the reason, plus anything typed on the emergency screen.
     /// It never says whether this is a real emergency, because the app can't know.
     public static func buildMessage(reason: String, conversation: CurfewConversation?, timeStr: String) -> String {
         let details = CurfewConversation.summary(of: conversation, typed: reason)

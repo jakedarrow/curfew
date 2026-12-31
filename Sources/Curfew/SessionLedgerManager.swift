@@ -146,7 +146,7 @@ public final class SessionLedgerManager: @unchecked Sendable {
         saveLocked()
     }
     
-    /// Records when an extension completes or user clicks Task Complete
+    /// Records when an extension completes or the user chooses Done
     public func recordExtensionCompleted(taskTitle: String, minutes: Int, early: Bool) {
         lock.lock()
         defer { lock.unlock() }
