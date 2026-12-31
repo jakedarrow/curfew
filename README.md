@@ -1,8 +1,6 @@
 # Curfew
 
-A strict, ambient bedtime enforcement and AI-arbitrated sleep recovery agent for macOS.
-
-Curfew eliminates late-night doomscrolling and midnight rabbit holes by locking your screen when bedtime arrives. When you genuinely need an extension for an urgent task, Curfew doesn't rely on willpower—it uses a local LLM to arbitrate your intent, negotiate a minimal scope, or automatically defer the task to Apple Reminders for tomorrow.
+Curfew locks your Mac at bedtime on weeknights. If something can't wait, you ask for a few more minutes and an AI model on your Mac decides.
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-14.0+-black?style=flat&logo=apple&logoColor=white" alt="macOS 14.0+">
@@ -15,18 +13,14 @@ Curfew eliminates late-night doomscrolling and midnight rabbit holes by locking 
 
 ### What it does
 
-* **Enforced Bedtime Lock:** When your curfew window starts (default 10:00 PM on weeknights), Curfew renders a full-screen, system-level lock screen with progressive warning pulses (15 min, 5 min, 1 min) before engagement. It applies on every network, so switching Wi-Fi isn't a way around it. Weekends are off, and **Vacation…** in the menu turns it off for a trip.
-* **Smart AI Task Arbitrator:** Need to request a late-night extension? Curfew queries a local LLM via [Ollama](https://ollama.ai) (`llama3.1:8b`) with Chain-of-Thought reasoning to evaluate deliverable clarity, urgency, and bedtime procrastination.
-* **Persistent Multi-Turn Session Memory:** Retains tonight's requests, counter-offers, and concessions in `~/.config/curfew/session_ledger.json` like a continuous conversation. The agent remembers all previous interactions throughout the night and prevents badgering naturally without artificial state machines.
-* **Static GPU Prefix Caching:** Uses a 100% static system prompt allowing Ollama to reuse GPU KV attention caches across requests, dropping prompt evaluation times to <80ms.
-* **Calendar & Biological Sleep Awareness:** Queries tomorrow morning's schedule via native EventKit (checking wake-up constraints before 1:00 PM) and reads live sleep from the PersonalTrainer Neon database and uses it only when the night that just ended has synced, so an older night is never reported as last night.
-* **Two-Round Scope Negotiation:** If your request is potentially valid, the arbitrator negotiates a tightly scoped, minimal sub-task and grants a bounded time window (e.g. 10–20 minutes).
-* **Seamless Apple Reminders Deferral:** When a request is declined, click **Save Reminder (6 PM)** to immediately schedule a high-priority task in Apple Reminders for tomorrow at 6:00 PM—clearing your head so you can sleep.
-* **Floating Scope HUD:** During an approved extension window, a non-intrusive floating pill hovers over full-screen apps displaying your countdown timer alongside the agreed task deliverable (`[14:22] • Task Scope`), accompanied by gentle ambient audio chimes.
-* **Keyboard-First Glassmorphic Interface:** Complete mouse-free navigation (`Tab` / `Shift+Tab` / arrow keys / `1-4` / `Return` / `Esc`) with custom in-shape glowing focus halos and 24px continuous rounded corners.
-* **Social Accountability Lifeline:** Bypassing curfew in a true emergency requires entering a reason, which dispatches an automated alert SMS/iMessage to your designated accountability partner.
-* **Interactive Dry Run / Test Mode:** Full-featured developer test mode (`--test-mode`) with configurable or untimed auto-dismiss options, allowing you to test lock screen interactions and task negotiations safely during the day.
-* **100% Local & Private:** Built with native Swift and AppKit. All AI inference runs locally on your Mac; personal preferences and contacts live securely in `~/.config/curfew/config.json`.
+* **Locks at bedtime.** The default is 10 PM to 5 AM on weeknights, on any network. You get a warning 15, 5 and 1 minutes before. Weekends are off, and **Vacation…** in the menu turns it off for a trip.
+* **Lets you ask for more time.** Say what you need to finish and what happens if it's not done tonight. The model can give you the time, offer less, or say no. You can answer back once.
+* **Remembers the night.** It sees your earlier requests, tomorrow morning's calendar and last night's sleep, so asking again for the same thing doesn't work.
+* **Saves it for tomorrow.** One button puts the task in Apple Reminders for 6 PM the next day.
+* **Shows the time left.** A small timer stays on top, even over full-screen apps, until the time runs out or you choose Done.
+* **Has an emergency unlock.** It unlocks at once and texts someone you've chosen. You see the exact text first.
+* **Works from the keyboard.** Tab, arrow keys, 1 to 4 for minutes, Return and Esc.
+* **Keeps requests on your Mac.** The model runs locally through [Ollama](https://ollama.ai). Settings live in `~/.config/curfew/config.json`.
 
 ---
 
@@ -34,7 +28,7 @@ Curfew eliminates late-night doomscrolling and midnight rabbit holes by locking 
 
 * macOS Sonoma (14.0) or later
 * Xcode Command Line Tools (`xcode-select --install`)
-* *(Optional, for AI arbitration)* [Ollama](https://ollama.ai) installed with `llama3.1:8b`:
+* For asking for more time: [Ollama](https://ollama.ai) installed with `llama3.1:8b`:
   ```bash
   ollama pull llama3.1:8b
   ```
@@ -130,19 +124,20 @@ swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPol
 
 ---
 
-### Testing & Dry Run
+### Testing
 
-Curfew includes built-in commands to test the lock UI safely without getting locked out:
+The **Test** menu shows the lock screen without locking you out. Esc ends the test. Tests never text your emergency contact.
+
+To take a picture of every screen, and to check the keyboard, using made-up data:
 
 ```bash
-# Launch interactive dry run with 20-second safety timeout
-/Applications/Curfew.app/Contents/MacOS/Curfew --test-mode
-
-# Launch interactive dry run without auto-dismiss timeout (test full flows)
-/Applications/Curfew.app/Contents/MacOS/Curfew --test-mode --untimed
+mkdir -p /tmp/curfew-home/.config/curfew /tmp/curfew-pictures
+echo '{"girlfriendContact":"(555) 010-0123"}' > /tmp/curfew-home/.config/curfew/config.json
+for t in ScreenPictures LockCardChecks; do
+  swiftc -parse-as-library $(ls Sources/Curfew/*.swift | grep -v main.swift) Tests/$t.swift -o /tmp/curfew-$t \
+    && CFFIXED_USER_HOME=/tmp/curfew-home /tmp/curfew-$t /tmp/curfew-pictures
+done
 ```
-
-Or click **Curfew** in the macOS menu bar and choose **Dry Run Bedtime Lock**.
 
 ---
 

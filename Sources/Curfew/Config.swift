@@ -49,9 +49,11 @@ public struct Config: Sendable {
     public static let weeknightBedtimeStartHour: Int = loadedUserConfig?.weeknightBedtimeStartHour ?? 22
     public static let weeknightBedtimeStartMinute: Int = min(59, max(0, loadedUserConfig?.weeknightBedtimeStartMinute ?? 0))
     public static var weeknightBedtimeStartMinutes: Int { weeknightBedtimeStartHour * 60 + weeknightBedtimeStartMinute }
-    public static var bedtimeStartFormatted: String {
-        let hour = weeknightBedtimeStartHour % 12
-        return String(format: "%d:%02d %@", hour == 0 ? 12 : hour, weeknightBedtimeStartMinute, weeknightBedtimeStartHour >= 12 ? "PM" : "AM")
+    public static var bedtimeStartFormatted: String { formatted(hour: weeknightBedtimeStartHour, minute: weeknightBedtimeStartMinute) }
+    public static var bedtimeEndFormatted: String { formatted(hour: weeknightBedtimeEndHour, minute: 0) }
+
+    private static func formatted(hour: Int, minute: Int) -> String {
+        String(format: "%d:%02d %@", hour % 12 == 0 ? 12 : hour % 12, minute, hour >= 12 ? "PM" : "AM")
     }
 
     public static func minutesPastCurfew(for date: Date = Date(), calendar: Calendar = .current) -> Int {

@@ -11,11 +11,11 @@ public final class PhonePairingWindow: NSObject {
     public func present(link: String) {
         self.link = link
         window?.close()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 520), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Curfew · Pair iPhone"
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 440), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Curfew"
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
-        window.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.07, blue: 0.15, alpha: 1)
+        window.backgroundColor = Theme.background
 
         func label(_ text: String, size: CGFloat, bold: Bool = false) -> NSTextField {
             let view = NSTextField(wrappingLabelWithString: text)
@@ -36,10 +36,9 @@ public final class PhonePairingWindow: NSObject {
 
         let stack = NSStackView(views: [
             label("Pair your iPhone", size: 22, bold: true),
-            label("Scan this with your iPhone's Camera. Your iPhone can then ask this Mac for one more open when an app's daily limit is used up.", size: 13),
+            label("Scan this with your iPhone's camera. When an app's daily limit runs out, you can ask for one more open from your phone.", size: 13),
             code,
-            buttons,
-            label("Keep this code private. Requests stay on your Wi-Fi, encrypted, and are reviewed by the AI model on this Mac. Curfew has to be running.", size: 12)
+            buttons
         ])
         stack.orientation = .vertical
         stack.alignment = .leading

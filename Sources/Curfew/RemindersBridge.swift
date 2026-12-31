@@ -10,15 +10,15 @@ public final class RemindersBridge: @unchecked Sendable {
     
     /// Creates a high-priority follow-up reminder in Apple Reminders scheduled for tomorrow at the given hour/minute (default 6:00 PM).
     /// Uses native EventKit with seamless AppleScript fallback.
-    @discardableResult
     public func createSmartNoReminder(
         taskTitle: String,
         notes: String,
         dueHour: Int = 18,
-        dueMinute: Int = 0
-    ) -> Bool {
+        dueMinute: Int = 0,
+        completion: @escaping @Sendable (_ saved: Bool) -> Void
+    ) {
         let cleanTitle = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanTitle.isEmpty else { return false }
+        guard !cleanTitle.isEmpty else { return completion(false) }
         
         let calendar = Calendar.current
         var comps = calendar.dateComponents([.year, .month, .day], from: Date())
@@ -34,13 +34,13 @@ public final class RemindersBridge: @unchecked Sendable {
         let saveViaEventKit: @Sendable (Bool) -> Void = { [weak self] granted in
             guard let self = self, granted else {
                 print("[RemindersBridge] EventKit permission not granted, using AppleScript fallback.")
-                self?.createReminderViaAppleScript(title: cleanTitle, notes: notes, dueHour: dueHour, dueMinute: dueMinute)
+                self?.createReminderViaAppleScript(title: cleanTitle, notes: notes, dueHour: dueHour, dueMinute: dueMinute, completion: completion)
                 return
             }
             
             guard let defaultList = self.eventStore.defaultCalendarForNewReminders() ?? self.eventStore.calendars(for: .reminder).first else {
                 print("[RemindersBridge] No default reminder calendar found, using AppleScript fallback.")
-                self.createReminderViaAppleScript(title: cleanTitle, notes: notes, dueHour: dueHour, dueMinute: dueMinute)
+                self.createReminderViaAppleScript(title: cleanTitle, notes: notes, dueHour: dueHour, dueMinute: dueMinute, completion: completion)
                 return
             }
             
@@ -58,9 +58,10 @@ public final class RemindersBridge: @unchecked Sendable {
             do {
                 try self.eventStore.save(reminder, commit: true)
                 print("[RemindersBridge] ✅ Native EventKit created reminder: \"\(cleanTitle)\" for tomorrow at \(dueHour):\(dueMinute)")
+                completion(true)
             } catch {
                 print("[RemindersBridge] EventKit save error: \(error). Falling back to AppleScript.")
-                self.createReminderViaAppleScript(title: cleanTitle, notes: notes, dueHour: dueHour, dueMinute: dueMinute)
+                self.createReminderViaAppleScript(title: cleanTitle, notes: notes, dueHour: dueHour, dueMinute: dueMinute, completion: completion)
             }
         }
         
@@ -73,11 +74,9 @@ public final class RemindersBridge: @unchecked Sendable {
                 saveViaEventKit(granted)
             }
         }
-        
-        return true
     }
     
-    private func createReminderViaAppleScript(title: String, notes: String, dueHour: Int, dueMinute: Int) {
+    private func createReminderViaAppleScript(title: String, notes: String, dueHour: Int, dueMinute: Int, completion: @escaping @Sendable (Bool) -> Void) {
         let escapedTitle = title.replacingOccurrences(of: "\"", with: "\\\"")
         let escapedNotes = notes.replacingOccurrences(of: "\"", with: "\\\"")
         let secondsFromMidnight = (dueHour * 3600) + (dueMinute * 60)
@@ -95,21 +94,10 @@ public final class RemindersBridge: @unchecked Sendable {
         
         DispatchQueue.global(qos: .userInitiated).async {
             var error: NSDictionary?
-            if let script = NSAppleScript(source: scriptSource) {
-                script.executeAndReturnError(&error)
-                if let err = error {
-                    print("[RemindersBridge] AppleScript fallback error: \(err)")
-                } else {
-                    print("[RemindersBridge] AppleScript created reminder: \"\(title)\"")
-                }
-            }
-        }
-    }
-    
-    @MainActor
-    public func openRemindersApp() {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.reminders") {
-            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            guard let script = NSAppleScript(source: scriptSource) else { return completion(false) }
+            script.executeAndReturnError(&error)
+            if let error { print("[RemindersBridge] AppleScript fallback error: \(error)") }
+            completion(error == nil)
         }
     }
 }

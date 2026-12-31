@@ -67,9 +67,9 @@ public final class EmergencySMSBridge: @unchecked Sendable {
             + (details.isEmpty ? "He didn't say why." : details)
     }
 
-    /// The message as it would be sent right now.
-    public static func currentMessage(reason: String, conversation: CurfewConversation?) -> String {
-        let timeStr = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
+    /// The message as it would be sent at `date`.
+    public static func currentMessage(reason: String, conversation: CurfewConversation?, at date: Date = Date()) -> String {
+        let timeStr = DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
         return buildMessage(reason: reason, conversation: conversation, timeStr: timeStr)
     }
 

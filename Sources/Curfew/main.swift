@@ -12,12 +12,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var vacationMenuItem: NSMenuItem!
     private var taskCompleteMenuItem: NSMenuItem!
     private var emergencyResolvedMenuItem: NSMenuItem!
-    private var sandboxPreviewMenuItem: NSMenuItem!
     private var untimedDevTestMenuItem: NSMenuItem!
     private var timedDevTestMenuItem: NSMenuItem!
-    private var preLockWarningTestMenuItem: NSMenuItem!
-    private var fastCountdownTestMenuItem: NSMenuItem!
-    private var emergencyUnlockMenuItem: NSMenuItem!
     
     private var isSimulatingCurfew: Bool = false
     private var isCurfewManuallySuppressed: Bool = false
@@ -105,16 +101,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.emergencyResolvedAction()
         }
         
-        FloatingHUDController.shared.onRequestExtensionClicked = { domain in
-            WebsiteAccessManager.shared.presentRequest()
-        }
-        
         // Curfew In-Card Callbacks
         CurfewLockScreenController.shared.onRequestApproved = { [weak self] result in
             let secs = result.grantedSeconds > 0 ? result.grantedSeconds : result.grantedMinutes * 60
             CurfewLockScreenController.shared.unlockAllScreens()
             ChimeTimerManager.shared.startSession(seconds: secs, taskName: result.taskTitle)
-            FloatingHUDController.shared.show(taskName: result.taskTitle, suggestedScope: result.suggestedScope, initialSeconds: secs)
+            FloatingHUDController.shared.show(taskName: result.taskTitle, initialSeconds: secs)
             
             StorageManager.shared.update { s in
                 s.focusModeActive = true
@@ -129,7 +121,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let reason = typedReason.isEmpty ? (conversation?.task ?? "No reason given") : typedReason
             CurfewLockScreenController.shared.unlockAllScreens()
             
-            FloatingHUDController.shared.showEmergency(reason: reason)
+            FloatingHUDController.shared.showEmergency()
             
             StorageManager.shared.update { s in
                 s.focusModeActive = true
@@ -152,75 +144,44 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildMenu() {
         statusMenu = NSMenu()
         
-        // Unified Status & Curfew Line
-        statusAndCurfewMenuItem = NSMenuItem(title: "Unrestricted • Curfew at \(Config.bedtimeStartFormatted)", action: nil, keyEquivalent: "")
+        statusAndCurfewMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         statusAndCurfewMenuItem.isEnabled = false
         statusMenu.addItem(statusAndCurfewMenuItem)
-        let websiteItem = NSMenuItem(title: "Website Limits / Request Task Access…", action: #selector(websiteLimitsAction), keyEquivalent: "")
-        websiteItem.target = self
-        statusMenu.addItem(websiteItem)
+
+        func add(_ title: String, _ action: Selector, key: String = "", to menu: NSMenu) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = self
+            menu.addItem(item)
+            return item
+        }
+
+        // Shown only while a task or an emergency unlock is running
+        taskCompleteMenuItem = add("Done", #selector(taskCompleteAction), key: "d", to: statusMenu)
+        emergencyResolvedMenuItem = add("Lock", #selector(emergencyResolvedAction), key: "e", to: statusMenu)
+        statusMenu.addItem(.separator())
+
         opensMenuItem = NSMenuItem(title: "Opens Left Today", action: nil, keyEquivalent: "")
         opensMenuItem.submenu = NSMenu()
         opensMenuItem.isHidden = true
         statusMenu.addItem(opensMenuItem)
-        vacationMenuItem = NSMenuItem(title: "Vacation…", action: #selector(vacationAction), keyEquivalent: "")
-        vacationMenuItem.target = self
-        statusMenu.addItem(vacationMenuItem)
-        let pairItem = NSMenuItem(title: "Pair iPhone…", action: #selector(pairPhoneAction), keyEquivalent: "")
-        pairItem.target = self
-        statusMenu.addItem(pairItem)
-        
-        statusMenu.addItem(NSMenuItem.separator())
-        
-        // Task Complete (Visible during active timed session)
-        taskCompleteMenuItem = NSMenuItem(title: "Task Complete (Lock Screen)", action: #selector(taskCompleteAction), keyEquivalent: "d")
-        taskCompleteMenuItem.target = self
-        taskCompleteMenuItem.isHidden = true
-        statusMenu.addItem(taskCompleteMenuItem)
-        
-        // Emergency Resolved (Visible when emergency override is active)
-        emergencyResolvedMenuItem = NSMenuItem(title: "Resolve Emergency (Lock Screen)", action: #selector(emergencyResolvedAction), keyEquivalent: "e")
-        emergencyResolvedMenuItem.target = self
-        emergencyResolvedMenuItem.isHidden = true
-        statusMenu.addItem(emergencyResolvedMenuItem)
-        
-        statusMenu.addItem(NSMenuItem.separator())
-        
-        // 1. Zero-Risk Windowed Sandbox Preview
-        sandboxPreviewMenuItem = NSMenuItem(title: "Preview Curfew in Window (Safe Sandbox)", action: #selector(openSandboxPreview), keyEquivalent: "p")
-        sandboxPreviewMenuItem.target = self
-        statusMenu.addItem(sandboxPreviewMenuItem)
-        
-        // 2. Developer Full Screen Test Modes (Untimed & 5-Minute)
-        untimedDevTestMenuItem = NSMenuItem(title: "Simulate Bedtime Curfew (Untimed Test Mode)", action: #selector(toggleUntimedDevTestMode), keyEquivalent: "t")
-        untimedDevTestMenuItem.target = self
-        statusMenu.addItem(untimedDevTestMenuItem)
-        
-        timedDevTestMenuItem = NSMenuItem(title: "Simulate Bedtime Curfew (5-Minute Test Mode)", action: #selector(toggle5MinDevTestMode), keyEquivalent: "T")
-        timedDevTestMenuItem.target = self
-        statusMenu.addItem(timedDevTestMenuItem)
-        
-        // 3. Simulate Pre-Lock Warning Banner
-        preLockWarningTestMenuItem = NSMenuItem(title: "Simulate Pre-Curfew Warning (1m Banner)", action: #selector(simulatePreLockWarningAction), keyEquivalent: "w")
-        preLockWarningTestMenuItem.target = self
-        statusMenu.addItem(preLockWarningTestMenuItem)
-        
-        // 4. Fast 10-Second Countdown Expiry Test
-        fastCountdownTestMenuItem = NSMenuItem(title: "Start 10-Second Expiry Test", action: #selector(startFastCountdownTest), keyEquivalent: "")
-        fastCountdownTestMenuItem.target = self
-        statusMenu.addItem(fastCountdownTestMenuItem)
-        
-        // 5. Emergency Failsafe Unlock / Reset
-        emergencyUnlockMenuItem = NSMenuItem(title: "Emergency Unlock / Safety Reset", action: #selector(manualEmergencyUnlockAction), keyEquivalent: "\u{1b}")
-        emergencyUnlockMenuItem.keyEquivalentModifierMask = [.command, .shift]
-        emergencyUnlockMenuItem.target = self
-        statusMenu.addItem(emergencyUnlockMenuItem)
-        
-        statusMenu.addItem(NSMenuItem.separator())
-        
-        let startupStatus = NSMenuItem(title: "Starts at login · Automatic recovery enabled", action: nil, keyEquivalent: "")
-        startupStatus.isEnabled = false
-        statusMenu.addItem(startupStatus)
+        _ = add("Ask for a Website…", #selector(websiteLimitsAction), to: statusMenu)
+        vacationMenuItem = add("Vacation…", #selector(vacationAction), to: statusMenu)
+        _ = add("Pair iPhone…", #selector(pairPhoneAction), to: statusMenu)
+        statusMenu.addItem(.separator())
+
+        let testing = NSMenu()
+        _ = add("Preview in a Window", #selector(openSandboxPreview), key: "p", to: testing)
+        untimedDevTestMenuItem = add("Lock Screen", #selector(toggleUntimedDevTestMode), key: "t", to: testing)
+        timedDevTestMenuItem = add("Lock Screen for 5 Minutes", #selector(toggle5MinDevTestMode), key: "T", to: testing)
+        _ = add("Bedtime Warning", #selector(simulatePreLockWarningAction), key: "w", to: testing)
+        _ = add("10-Second Timer", #selector(startFastCountdownTest), to: testing)
+        testing.addItem(.separator())
+        // The way out if the lock screen itself is broken.
+        let unlock = add("Force Unlock", #selector(manualEmergencyUnlockAction), key: "\u{1b}", to: testing)
+        unlock.keyEquivalentModifierMask = [.command, .shift]
+        let testingItem = NSMenuItem(title: "Test", action: nil, keyEquivalent: "")
+        testingItem.submenu = testing
+        statusMenu.addItem(testingItem)
 
         statusItem.menu = statusMenu
     }
@@ -296,8 +257,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Avoid infinite re-lock loop if curfew was manually suppressed by emergency override or test exit
         let isCurfew = (realCurfew && !isCurfewManuallySuppressed) || isSimulatingCurfew
         
-        let curfewHourFormatted = Config.bedtimeStartFormatted
-        
         // Global Lock Screen Overlay Controller
         if isCurfew && !chime.isSessionActive && !isEmergencyActive {
             CurfewLockScreenController.shared.lockAllScreens(isTestMode: isSimulatingCurfew, autoDismissSeconds: testModeDuration)
@@ -311,11 +270,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             img?.isTemplate = true
             statusItem.button?.image = img
             statusItem.button?.imagePosition = .imageLeading
-            statusItem.button?.title = " Emergency"
+            statusItem.button?.title = " Unlocked"
         } else if chime.isSessionActive {
             let mins = chime.secondsRemaining / 60
             let secs = chime.secondsRemaining % 60
-            let timeStr = String(format: "%02d:%02d", mins, secs)
+            let timeStr = String(format: "%d:%02d", mins, secs)
             let img = NSImage(systemSymbolName: "timer", accessibilityDescription: "Active Focus Task")
             img?.isTemplate = true
             statusItem.button?.image = img
@@ -337,54 +296,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
 
         
-        // Attributed Status Line
+        let status: String
         if isEmergencyActive {
-            let text = "Emergency Override Active"
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.boldSystemFont(ofSize: 13),
-                .foregroundColor: NSColor.systemRed
-            ]
-            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
+            status = "Emergency unlock"
         } else if chime.isSessionActive {
-            let mins = chime.secondsRemaining / 60
-            let secs = chime.secondsRemaining % 60
-            let timeStr = String(format: "%02d:%02d", mins, secs)
-            let text = "Active Task: \"\(chime.currentTaskName)\" (\(timeStr) left)"
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.boldSystemFont(ofSize: 13),
-                .foregroundColor: NSColor.systemBlue
-            ]
-            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
+            status = "\(chime.currentTaskName), \(String(format: "%d:%02d", chime.secondsRemaining / 60, chime.secondsRemaining % 60)) left"
+        } else if isSimulatingCurfew {
+            status = "Testing the lock screen"
         } else if isCurfew {
-            let text = isSimulatingCurfew ? "Bedtime Curfew Active (Dry Run 20s Test)" : "Bedtime Curfew Active (Until 5:00 AM)"
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.boldSystemFont(ofSize: 13),
-                .foregroundColor: isSimulatingCurfew ? NSColor.systemYellow : NSColor.systemRed
-            ]
-            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
-        } else if isVacation {
-            let text = "On Vacation • No Bedtime Tonight"
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.secondaryLabelColor
-            ]
-            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
-        } else if isWeekendNight {
-            let text = "Weekend Mode (Unrestricted)"
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.labelColor
-            ]
-            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
+            status = "Locked until \(Config.bedtimeEndFormatted)"
+        } else if isVacation || isWeekendNight {
+            status = "No bedtime tonight"
+        } else if isCurfewManuallySuppressed {
+            status = "Unlocked for tonight"
         } else {
-            let text = isCurfewManuallySuppressed ? "Curfew Manually Unlocked Tonight" : "Curfew at \(curfewHourFormatted)"
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: isCurfewManuallySuppressed ? NSColor.systemOrange : NSColor.labelColor
-            ]
-            statusAndCurfewMenuItem.attributedTitle = NSAttributedString(string: text, attributes: attrs)
+            status = "Bedtime at \(Config.bedtimeStartFormatted)"
         }
-        
+        statusAndCurfewMenuItem.title = status
+
         untimedDevTestMenuItem.state = (isSimulatingCurfew && testModeDuration == nil) ? .on : .off
         timedDevTestMenuItem.state = (isSimulatingCurfew && testModeDuration != nil) ? .on : .off
         
@@ -427,7 +356,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc private func startFastCountdownTest() {
-        let task = "10s Expiry Test"
+        let task = "Test"
         CurfewLockScreenController.shared.unlockAllScreens()
         ChimeTimerManager.shared.startSession(seconds: 10, taskName: task)
         FloatingHUDController.shared.show(taskName: task, initialSeconds: 10)
@@ -506,7 +435,7 @@ func runMain() {
     if let index = CommandLine.arguments.firstIndex(of: "--render-website-preview"),
        CommandLine.arguments.count > index + 1 {
         // A safe UI smoke test: no tracker, bridge, bedtime overlay or timers are started.
-        DaytimeArbitrationModal.shared.present(for: "facebook.com/marketplace", reason: "Your browsing balance is refilling. You can open a site again in 3 minutes.")
+        DaytimeArbitrationModal.shared.present(for: "facebook.com/marketplace", reason: "You can browse again in 3 minutes.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             DaytimeArbitrationModal.shared.renderPreview(to: CommandLine.arguments[index + 1])
             app.terminate(nil)
