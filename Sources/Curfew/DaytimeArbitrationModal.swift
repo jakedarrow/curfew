@@ -16,6 +16,7 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate, NSTextFi
     private var generation = UUID()
     private var taskField: BoxedField?
     private var minutesControl: KeyboardNavigableSegmentedControl?
+    public var onClosed: (() -> Void)?
 
     /// `reason` says why the site or app is blocked; nil means it isn't. `readError` says why Curfew can't see the browser.
     public func present(for domain: String, reason: String?, readError: String? = nil, openKey: String? = nil) {
@@ -181,12 +182,14 @@ public final class DaytimeArbitrationModal: NSObject, NSWindowDelegate, NSTextFi
     }
 
     public func close() {
+        let wasOpen = window != nil
         generation = UUID()
         WebsiteAccessManager.shared.cancelRequest()
         window?.orderOut(nil)
         window = nil
         taskField = nil
         minutesControl = nil
+        if wasOpen { onClosed?() }
     }
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool { close(); return false }

@@ -96,6 +96,7 @@ public final class CurfewLockScreenController: NSObject {
     public var onRequestApproved: ((_ result: ArbitrationResult) -> Void)?
     public var onEmergencyApproved: ((_ reason: String, _ conversation: CurfewConversation?) -> Void)?
     public var onExitTestModeRequested: (() -> Void)?
+    public var onPreviewClosed: (() -> Void)?
 
     private override init() {
         super.init()
@@ -149,9 +150,11 @@ public final class CurfewLockScreenController: NSObject {
     }
 
     public func closePreview() {
+        let wasPreview = isPreviewMode
         isPreviewMode = false
         previewWindow?.close()
         previewWindow = nil
+        if wasPreview { onPreviewClosed?() }
     }
 
     // MARK: - Mode 2 & 3: Full Screen Lock Mode
@@ -452,7 +455,7 @@ public final class CurfewLockScreenController: NSObject {
 
     /// A number that is safe to text during tests: never the real contact.
     private var testContact: String? {
-        Config.testContact.flatMap { $0 == Config.girlfriendContact ? nil : $0 }
+        EmergencySMSBridge.recipient(isTest: true)
     }
 
     private func emergency(reason: String) {

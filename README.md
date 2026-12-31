@@ -128,6 +128,12 @@ swiftc -parse-as-library Sources/Curfew/Config.swift Sources/Curfew/OpenLimitPol
 
 The **Test** menu shows the lock screen without locking you out. Esc ends the test. Tests never text your emergency contact.
 
+To run automated macOS click-through tests against an isolated preview window and fake config (without touching live Curfew or sending any texts):
+
+```bash
+./Tests/uitest.sh
+```
+
 To take a picture of every screen, and to check the keyboard and retries, using made-up data:
 
 ```bash
