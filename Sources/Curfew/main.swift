@@ -443,6 +443,24 @@ func runMain() {
         app.run()
         return
     }
+    if CommandLine.arguments.contains("--preview-curfew") {
+        // Standalone windowed preview: no tracker, bridge, bedtime lock or login service.
+        app.setActivationPolicy(.regular)
+        CurfewLockScreenController.shared.onPreviewClosed = { app.terminate(nil) }
+        CurfewLockScreenController.shared.showWindowedPreview()
+        app.run()
+        return
+    }
+    if let index = CommandLine.arguments.firstIndex(of: "--preview-website"),
+       CommandLine.arguments.count > index + 1 {
+        // Standalone website-limit modal preview using an isolated state directory.
+        app.setActivationPolicy(.regular)
+        WebsiteAccessManager.demo = (URL(fileURLWithPath: CommandLine.arguments[index + 1]), OpenLimits(sites: [:], apps: [:]))
+        DaytimeArbitrationModal.shared.onClosed = { app.terminate(nil) }
+        DaytimeArbitrationModal.shared.present(for: "example.com", reason: "You can browse again in 3 minutes.")
+        app.run()
+        return
+    }
     if OpenLimitDemo.runIfRequested(app: app) { return }
     do {
         try StartupService.install()

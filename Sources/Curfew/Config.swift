@@ -36,8 +36,12 @@ public struct Config: Sendable {
     }
     
     private static let loadedUserConfig: UserConfig? = {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let configPath = home.appendingPathComponent(".config/curfew/config.json")
+        let configPath: URL
+        if let override = ProcessInfo.processInfo.environment["CURFEW_CONFIG"], !override.isEmpty {
+            configPath = URL(fileURLWithPath: override)
+        } else {
+            configPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/curfew/config.json")
+        }
         guard let data = try? Data(contentsOf: configPath),
               let config = try? JSONDecoder().decode(UserConfig.self, from: data) else {
             return nil

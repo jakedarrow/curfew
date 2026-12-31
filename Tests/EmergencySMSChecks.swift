@@ -40,6 +40,13 @@ struct EmergencySMSChecks {
         let result = NSAppleScript(source: "return \"\(EmergencySMSBridge.escapeForAppleScript(both))\"")?.executeAndReturnError(&error)
         precondition(error == nil && result?.stringValue == both, "Message survives AppleScript unchanged")
 
+        // Test/preview mode must pick only a distinct testContact and never fall back to girlfriendContact.
+        precondition(EmergencySMSBridge.recipient(isTest: true, girlfriendContact: "+14255550199", testContact: "+14255550100") == "+14255550100", "Test mode picks testContact")
+        precondition(EmergencySMSBridge.recipient(isTest: true, girlfriendContact: "+14255550199", testContact: "+14255550199") == nil, "Test mode refuses when testContact matches girlfriendContact")
+        precondition(EmergencySMSBridge.recipient(isTest: true, girlfriendContact: "+14255550199", testContact: nil) == nil, "Test mode refuses when testContact is nil")
+        precondition(EmergencySMSBridge.recipient(isTest: true, girlfriendContact: "+14255550199", testContact: "") == nil, "Test mode refuses when testContact is empty")
+        precondition(EmergencySMSBridge.recipient(isTest: false, girlfriendContact: "+14255550199", testContact: "+14255550100") == "+14255550199", "Production mode picks girlfriendContact")
+
         print("PASS: Emergency SMS checks")
     }
 }

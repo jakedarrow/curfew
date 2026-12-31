@@ -72,6 +72,16 @@ public final class EmergencySMSBridge: @unchecked Sendable {
         return buildMessage(reason: reason, conversation: conversation, timeStr: timeStr)
     }
 
+    /// Selects who receives an override text. In test or preview mode, only `testContact` is allowed,
+    /// and only when it differs from `girlfriendContact`; otherwise returns nil so nothing is sent.
+    public static func recipient(isTest: Bool, girlfriendContact: String = Config.girlfriendContact, testContact: String? = Config.testContact) -> String? {
+        if isTest {
+            guard let test = testContact, !test.isEmpty, test != girlfriendContact else { return nil }
+            return test
+        }
+        return girlfriendContact
+    }
+
     public static func escapeForAppleScript(_ value: String) -> String {
         value
             .replacingOccurrences(of: "\\", with: "\\\\")
